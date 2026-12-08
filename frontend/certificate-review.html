@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Certificate Review Workspace — CertiFlow</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+  <div class="dashboard-shell">
+    <aside id="dashboard-sidebar" class="sidebar" aria-label="Dashboard sidebar">
+      <div class="sidebar-top">
+        <a href="index.html" class="brand">
+          <img src="assets/logo.svg" alt="CertiFlow logo" />
+          <span>CertiFlow</span>
+        </a>
+
+        <nav class="sidebar-nav" aria-label="Dashboard sections">
+          <a href="dashboard.html" class="sidebar-link">
+            <span>Overview</span>
+          </a>
+          <a href="dashboard.html?section=certificates" class="sidebar-link active">
+            <span>Certificates</span>
+          </a>
+          <a href="dashboard.html?section=categories" class="sidebar-link">
+            <span>Categories</span>
+          </a>
+          <a href="verified-certificates.html" class="sidebar-link">
+            <span>Verified Certificates</span>
+          </a>
+        </nav>
+      </div>
+    </aside>
+
+    <div class="dashboard-content">
+      <header class="dashboard-topbar">
+        <div class="topbar-left">
+          <button
+            id="drawer-toggle"
+            type="button"
+            class="mobile-menu-btn"
+            aria-label="Open navigation sidebar"
+          >
+            <span aria-hidden="true">&#9776;</span>
+          </button>
+          <div>
+            <h1>Certificate Review Workspace</h1>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div id="profile-menu" class="profile-menu">
+            <button
+              id="profile-menu-btn"
+              type="button"
+              class="profile-trigger"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="profile-menu-dropdown"
+            >
+              <span class="profile-avatar" data-user-initials aria-hidden="true">U</span>
+              <span class="profile-trigger-name" data-user-name>Account</span>
+              <span class="profile-caret" aria-hidden="true">&#9662;</span>
+            </button>
+
+            <div id="profile-menu-dropdown" class="profile-dropdown hidden" role="menu">
+              <div class="profile-dropdown-header">
+                <div class="profile-dropdown-name" data-user-name>CertiFlow User</div>
+                <div class="profile-auth-label">Authenticated Account</div>
+                <div class="profile-dropdown-email" data-user-email></div>
+              </div>
+              <a href="my-profile.html" class="profile-dropdown-item" role="menuitem">My Profile</a>
+              <a href="account-settings.html" class="profile-dropdown-item" role="menuitem">Account Settings</a>
+              <a href="security.html" class="profile-dropdown-item" role="menuitem">Security</a>
+              <a href="change-password.html" class="profile-dropdown-item" role="menuitem">Change Password</a>
+              <div class="profile-dropdown-divider" role="separator"></div>
+              <button type="button" class="profile-dropdown-item profile-dropdown-danger" role="menuitem" data-logout-btn>
+                Logout
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="dashboard-main">
+        <div id="review-page-alert" class="alert hidden" role="alert" aria-live="polite" style="margin-bottom: 1rem;"></div>
+        <div id="review-retry-bar" class="hidden" style="margin-bottom: 1rem;">
+          <button id="review-retry-extract-btn" type="button" class="btn btn-primary btn-sm">
+            Retry Extraction
+          </button>
+        </div>
+        <div id="review-page-loading" class="loading-box" style="margin-bottom: 1rem;">
+          Reading your certificate...
+        </div>
+
+        <div id="review-workspace-content" class="hidden">
+          <div class="card" style="margin-bottom: 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+              <h2 id="review-page-title" style="margin: 0;">Review Certificate</h2>
+              <span id="review-status-pill" class="badge badge-warning">Pending Review</span>
+              <span id="review-batch-progress" class="badge badge-accent hidden">1 of 1</span>
+            </div>
+            <div style="display: flex; gap: 0.65rem; flex-wrap: wrap;">
+              <a id="review-back-link" href="dashboard.html?section=certificates" class="btn btn-secondary btn-sm">
+                Back to Certificates
+              </a>
+            </div>
+          </div>
+
+          <div class="review-workspace-grid">
+            <!-- Left: Certificate Preview with Left=Reject / Right=Approve zones -->
+            <section class="card review-preview-panel" aria-label="Certificate preview and quick decision zones">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem; flex-wrap: wrap;">
+                <div>
+                  <h3 style="margin: 0 0 0.2rem;">Original Certificate</h3>
+                  <p class="panel-subtitle" style="margin: 0;">
+                    Swipe left to <strong>Reject</strong>, or swipe right to <strong>Approve</strong>.
+                  </p>
+                </div>
+                <div class="preview-zoom-controls">
+                  <button id="review-zoom-out" type="button" class="btn btn-secondary btn-sm" aria-label="Zoom out">-</button>
+                  <button id="review-zoom-reset" type="button" class="btn btn-secondary btn-sm">100%</button>
+                  <button id="review-zoom-in" type="button" class="btn btn-secondary btn-sm" aria-label="Zoom in">+</button>
+                </div>
+              </div>
+
+              <div id="swipe-card" class="swipe-cert-card" aria-label="Swipeable certificate card">
+                <div id="swipe-stamp-reject" class="swipe-stamp swipe-stamp-reject" aria-hidden="true">REJECT</div>
+                <div id="swipe-stamp-approve" class="swipe-stamp swipe-stamp-approve" aria-hidden="true">APPROVE</div>
+                <div id="review-preview-container" class="review-preview-container">
+                  <div id="review-preview-media" class="review-preview-media"></div>
+                </div>
+              </div>
+
+              <div class="swipe-action-buttons" aria-label="Review decision buttons">
+                <button
+                  id="review-btn-reject"
+                  type="button"
+                  class="swipe-action-btn swipe-btn-reject"
+                  aria-label="Reject certificate"
+                  title="Reject certificate"
+                >
+                  &#10005;
+                </button>
+                <button
+                  id="review-btn-approve"
+                  type="button"
+                  class="swipe-action-btn swipe-btn-approve"
+                  aria-label="Approve certificate"
+                  title="Approve certificate"
+                >
+                  &#10003;
+                </button>
+              </div>
+            </section>
+
+            <!-- Right: Editable AI-Extracted Details -->
+            <section class="card review-details-panel" aria-label="Certificate details form">
+              <h3 style="margin: 0 0 0.25rem;">Extracted Details</h3>
+              <p class="panel-subtitle" style="margin-bottom: 1rem;">
+                Edit any field below before clicking Approve or Reject on the certificate.
+              </p>
+
+              <form id="review-workspace-form" novalidate>
+                <div class="form-group">
+                  <label for="rw-person-name" class="form-label">Person Name</label>
+                  <input id="rw-person-name" type="text" class="form-control" placeholder="Recipient full name" required />
+                </div>
+                <div class="form-group">
+                  <label for="rw-cert-title" class="form-label">Certificate Title</label>
+                  <input id="rw-cert-title" type="text" class="form-control" placeholder="Certificate title" required />
+                </div>
+                <div class="form-group">
+                  <label for="rw-organizer" class="form-label">Organizer</label>
+                  <input id="rw-organizer" type="text" class="form-control" placeholder="Issuing organization" />
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                  <div class="form-group">
+                    <label for="rw-start-date" class="form-label">Start Date</label>
+                    <input id="rw-start-date" type="date" class="form-control" />
+                  </div>
+                  <div class="form-group">
+                    <label for="rw-end-date" class="form-label">End Date</label>
+                    <input id="rw-end-date" type="date" class="form-control" />
+                  </div>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                  <div class="form-group">
+                    <label for="rw-duration" class="form-label">Duration</label>
+                    <input id="rw-duration" type="text" class="form-control" placeholder="e.g., 4 Weeks" />
+                  </div>
+                  <div class="form-group">
+                    <label for="rw-category" class="form-label">Category</label>
+                    <select id="rw-category" class="form-control">
+                      <option value="">Select category</option>
+                      <option value="FDP">FDP</option>
+                      <option value="Workshop">Workshop</option>
+                      <option value="Internship">Internship</option>
+                      <option value="Webinar">Webinar</option>
+                      <option value="Conference">Conference</option>
+                      <option value="Training">Training</option>
+                      <option value="Academic">Academic</option>
+                      <option value="Professional Certification">Professional Certification</option>
+                      <option value="Achievement">Achievement</option>
+                      <option value="Participation">Participation</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style="margin-top: 0.75rem;">
+                  <h4 style="margin: 0 0 0.5rem; font-size: 0.95rem;">Additional Details</h4>
+                  <div id="rw-additional-details" class="rw-additional-details">
+                    <p class="empty-hint" style="margin: 0;">No additional details extracted.</p>
+                  </div>
+                </div>
+              </form>
+            </section>
+          </div>
+        </div>
+
+        <div id="review-batch-complete" class="card hidden" style="max-width: 620px; margin: 1.5rem auto; text-align: center;">
+          <h2 style="margin: 0 0 0.5rem;">Batch Review Completed</h2>
+          <p class="panel-subtitle" style="margin-bottom: 1.25rem;">
+            All uploaded certificates in this batch have been reviewed.
+          </p>
+          <div class="detail-list" style="text-align: left; margin-bottom: 1.5rem;">
+            <div class="detail-item">
+              <span class="detail-key">Total Uploaded</span>
+              <span id="batch-summary-total" class="detail-val">0</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-key">Approved</span>
+              <span id="batch-summary-approved" class="detail-val">0</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-key">Rejected</span>
+              <span id="batch-summary-rejected" class="detail-val">0</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-key">Remaining</span>
+              <span id="batch-summary-remaining" class="detail-val">0</span>
+            </div>
+          </div>
+          <a href="dashboard.html" class="btn btn-primary">Return to Dashboard</a>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/profile-page.js"></script>
+  <script src="js/certificate-review.js"></script>
+  <script src="js/space-background.js"></script>
+</body>
+</html>
+

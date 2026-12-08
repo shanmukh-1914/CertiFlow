@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rejected Certificates — CertiFlow</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body data-status-filter="rejected">
+  <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+  <div class="dashboard-shell">
+    <aside id="dashboard-sidebar" class="sidebar" aria-label="Dashboard sidebar">
+      <div class="sidebar-top">
+        <a href="index.html" class="brand">
+          <img src="assets/logo.svg" alt="CertiFlow logo" />
+          <span>CertiFlow</span>
+        </a>
+
+        <nav class="sidebar-nav" aria-label="Dashboard sections">
+          <a href="dashboard.html" class="sidebar-link"><span>Overview</span></a>
+          <a href="dashboard.html?section=certificates" class="sidebar-link"><span>Certificates</span></a>
+          <a href="dashboard.html?section=categories" class="sidebar-link"><span>Categories</span></a>
+          <a href="verified-certificates.html" class="sidebar-link"><span>Verified Certificates</span></a>
+        </nav>
+      </div>
+    </aside>
+
+    <div class="dashboard-content">
+      <header class="dashboard-topbar">
+        <div class="topbar-left">
+          <button id="drawer-toggle" type="button" class="mobile-menu-btn" aria-label="Open navigation sidebar">
+            <span aria-hidden="true">&#9776;</span>
+          </button>
+          <div>
+            <h1>Rejected Certificates (<span id="status-cert-count">0</span>)</h1>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div id="profile-menu" class="profile-menu">
+            <button id="profile-menu-btn" type="button" class="profile-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu-dropdown">
+              <span class="profile-avatar" data-user-initials aria-hidden="true">U</span>
+              <span class="profile-trigger-name" data-user-name>Account</span>
+              <span class="profile-caret" aria-hidden="true">&#9662;</span>
+            </button>
+
+            <div id="profile-menu-dropdown" class="profile-dropdown hidden" role="menu">
+              <div class="profile-dropdown-header">
+                <div class="profile-dropdown-name" data-user-name>CertiFlow User</div>
+                <div class="profile-auth-label">Authenticated Account</div>
+                <div class="profile-dropdown-email" data-user-email></div>
+              </div>
+              <a href="my-profile.html" class="profile-dropdown-item" role="menuitem">My Profile</a>
+              <a href="account-settings.html" class="profile-dropdown-item" role="menuitem">Account Settings</a>
+              <a href="security.html" class="profile-dropdown-item" role="menuitem">Security</a>
+              <a href="change-password.html" class="profile-dropdown-item" role="menuitem">Change Password</a>
+              <div class="profile-dropdown-divider" role="separator"></div>
+              <button type="button" class="profile-dropdown-item profile-dropdown-danger" role="menuitem" data-logout-btn>Logout</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="dashboard-main">
+        <div style="margin-bottom: 1rem;">
+          <a href="dashboard.html" class="btn btn-secondary btn-sm">Back to Overview</a>
+        </div>
+        <div id="status-cert-alert" class="alert hidden" role="alert" aria-live="polite" style="margin-bottom: 1rem;"></div>
+        <div id="status-cert-loading" class="loading-box" style="margin-bottom: 1rem;">Loading rejected certificates...</div>
+        <div id="status-cert-list" style="display: grid; gap: 1rem;"></div>
+      </main>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/profile-page.js"></script>
+  <script src="js/status-certificates.js"></script>
+  <script src="js/space-background.js"></script>
+</body>
+</html>
+

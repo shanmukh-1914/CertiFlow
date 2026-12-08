@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — CertiFlow</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+  <div class="dashboard-shell">
+    <aside id="dashboard-sidebar" class="sidebar" aria-label="Dashboard sidebar">
+      <div class="sidebar-top">
+        <a href="index.html" class="brand">
+          <img src="assets/logo.svg" alt="CertiFlow logo" />
+          <span>CertiFlow</span>
+        </a>
+
+        <nav class="sidebar-nav" aria-label="Dashboard sections">
+          <button
+            type="button"
+            class="sidebar-link active"
+            data-section-target="overview"
+            aria-current="page"
+          >
+            <span>Overview</span>
+          </button>
+          <button
+            type="button"
+            class="sidebar-link"
+            data-section-target="certificates"
+          >
+            <span>Certificates</span>
+          </button>
+          <button
+            type="button"
+            class="sidebar-link"
+            data-section-target="categories"
+          >
+            <span>Categories</span>
+          </button>
+          <a href="verified-certificates.html" class="sidebar-link">
+            <span>Verified Certificates</span>
+          </a>
+        </nav>
+      </div>
+    </aside>
+
+    <div class="dashboard-content">
+      <header class="dashboard-topbar">
+        <div class="topbar-left">
+          <button
+            id="drawer-toggle"
+            type="button"
+            class="mobile-menu-btn"
+            aria-label="Open navigation menu"
+            aria-expanded="false"
+            aria-controls="dashboard-sidebar"
+          >
+            <span aria-hidden="true">&#9776;</span>
+          </button>
+          <h1 id="topbar-section-title" class="topbar-title">Dashboard Overview</h1>
+        </div>
+
+        <div class="topbar-actions">
+          <a href="index.html" class="btn btn-ghost">Home</a>
+          <div id="profile-menu" class="profile-menu">
+            <button
+              id="profile-menu-btn"
+              type="button"
+              class="profile-trigger"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="profile-menu-dropdown"
+            >
+              <span class="profile-avatar" data-user-initials aria-hidden="true">U</span>
+              <span class="profile-trigger-name" data-user-name>Account</span>
+              <span class="profile-caret" aria-hidden="true">&#9662;</span>
+            </button>
+
+            <div id="profile-menu-dropdown" class="profile-dropdown hidden" role="menu">
+              <div class="profile-dropdown-header">
+                <div class="profile-dropdown-name" data-user-name>CertiFlow User</div>
+                <div class="profile-auth-label">Authenticated Account</div>
+                <div class="profile-dropdown-email" data-user-email></div>
+              </div>
+              <a href="my-profile.html" class="profile-dropdown-item" role="menuitem">
+                My Profile
+              </a>
+              <a href="account-settings.html" class="profile-dropdown-item" role="menuitem">
+                Account Settings
+              </a>
+              <a href="security.html" class="profile-dropdown-item" role="menuitem">
+                Security
+              </a>
+              <a href="change-password.html" class="profile-dropdown-item" role="menuitem">
+                Change Password
+              </a>
+              <div class="profile-dropdown-divider" role="separator"></div>
+              <button type="button" class="profile-dropdown-item profile-dropdown-danger" role="menuitem" data-logout-btn>
+                Logout
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="dashboard-main">
+        <div id="dashboard-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+        <!-- Overview Panel -->
+        <section data-section-panel="overview" aria-label="Dashboard overview">
+          <div class="card welcome-card" style="margin-bottom: 1.5rem;">
+            <div>
+              <h2>Welcome back, <span data-user-name>CertiFlow User</span></h2>
+              <p>
+                Your authenticated workspace is active. Upload certificates in the Certificates
+                section; OCR and AI extraction will connect in upcoming phases.
+              </p>
+            </div>
+            <button type="button" class="btn btn-primary" data-goto-section="certificates">
+              Upload Certificates
+            </button>
+          </div>
+
+          <div class="workspace-tagline" style="margin-bottom: 1.25rem;">
+            <span class="workspace-tagline-badge">Roadmap</span>
+            <div>
+              <div class="workspace-tagline-title">Your Workspace, Evolving with Intelligence</div>
+              <div class="workspace-tagline-sub">
+                More intelligent ways to organize, analyze, and manage your certificates are coming soon.
+              </div>
+            </div>
+          </div>
+
+          <div class="stats-grid analytics-kpi-grid" style="margin-bottom: 1.5rem;">
+            <a href="dashboard.html?section=certificates" class="card stat-card kpi-card kpi-total" data-goto-section="certificates" style="text-decoration: none; color: inherit;">
+              <div class="kpi-top">
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                </span>
+                <span class="stat-label">Total Certificates</span>
+              </div>
+              <div class="stat-value" data-stat-total>0</div>
+              <div class="stat-note">Stored in your vault</div>
+            </a>
+            <a href="verified-certificates.html" class="card stat-card kpi-card kpi-verified" style="text-decoration: none; color: inherit;">
+              <div class="kpi-top">
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                </span>
+                <span class="stat-label">Verified Certificates</span>
+              </div>
+              <div class="stat-value" data-stat-verified>0</div>
+              <div class="stat-note">Confirmed records</div>
+            </a>
+            <a href="pending-certificates.html" class="card stat-card kpi-card kpi-pending" style="text-decoration: none; color: inherit;">
+              <div class="kpi-top">
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </span>
+                <span class="stat-label">Pending Certificates</span>
+              </div>
+              <div class="stat-value" data-stat-pending>0</div>
+              <div class="stat-note">Awaiting review</div>
+            </a>
+            <a href="rejected-certificates.html" class="card stat-card kpi-card kpi-rejected" style="text-decoration: none; color: inherit;">
+              <div class="kpi-top">
+                <span class="kpi-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                </span>
+                <span class="stat-label">Rejected Certificates</span>
+              </div>
+              <div class="stat-value" data-stat-rejected>0</div>
+              <div class="stat-note">Needs attention</div>
+            </a>
+          </div>
+
+          <div id="analytics-alert" class="alert hidden" role="alert" aria-live="polite" style="margin-bottom: 1rem;"></div>
+          <div id="analytics-loading" class="loading-box hidden" style="margin-bottom: 1.5rem;">
+            Loading dashboard analytics...
+          </div>
+
+          <article class="card analytics-card" style="margin-bottom: 1.5rem;">
+            <div class="analytics-card-header">
+              <div>
+                <h3>Recent Certificates</h3>
+                <p class="panel-subtitle">Latest 5 uploaded certificates</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-goto-section="certificates">
+                View All
+              </button>
+            </div>
+            <div id="analytics-recent-list" class="recent-certs-list">
+              <p class="empty-hint">No certificates uploaded yet.</p>
+            </div>
+          </article>
+
+        </section>
+
+        <!-- Certificates Upload & Management Panel -->
+        <section data-section-panel="certificates" class="hidden" aria-label="Certificates section">
+          <div class="cert-stack">
+            <article class="card panel-card">
+              <h3>Upload Certificates</h3>
+              <p class="panel-subtitle">
+                Upload PDF, JPG, JPEG, or PNG certificate files (maximum 10 MB per file).
+              </p>
+
+              <div id="cert-upload-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+              <div
+                id="upload-dropzone"
+                class="upload-dropzone"
+                tabindex="0"
+                role="button"
+                aria-label="Drag and drop certificate files here or press Enter to browse"
+              >
+                <div class="dropzone-icon" aria-hidden="true">&#8679;</div>
+                <p class="dropzone-title">Drag &amp; drop certificate files here</p>
+                <p class="dropzone-hint">Supports multiple PDF, JPG, JPEG, and PNG files up to 10 MB each</p>
+                <button id="browse-files-btn" type="button" class="btn btn-secondary">
+                  Select Files
+                </button>
+                <input
+                  id="certificate-file-input"
+                  type="file"
+                  class="sr-only"
+                  multiple
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                />
+              </div>
+
+              <div id="selected-files-queue" class="selected-queue hidden" aria-live="polite"></div>
+
+              <div id="upload-progress-wrap" class="upload-progress hidden">
+                <div class="progress-header">
+                  <span id="upload-progress-label">Uploading certificates...</span>
+                  <span id="upload-progress-percent">0%</span>
+                </div>
+                <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <div id="upload-progress-fill" class="progress-fill"></div>
+                </div>
+              </div>
+
+              <div class="upload-actions">
+                <button id="upload-submit-btn" type="button" class="btn btn-primary" disabled>
+                  Upload Selected Files
+                </button>
+                <button id="clear-queue-btn" type="button" class="btn btn-ghost hidden">
+                  Clear Selection
+                </button>
+              </div>
+            </article>
+
+            <article class="card panel-card">
+              <h3 style="margin-bottom: 0.75rem;">Search &amp; Filter Certificates</h3>
+              <div class="filter-toolbar-grid">
+                <div class="form-group filter-search-group">
+                  <label for="cert-search-input" class="form-label">Search</label>
+                  <input
+                    id="cert-search-input"
+                    type="search"
+                    class="form-control"
+                    placeholder="Search by person name, title, or organizer..."
+                  />
+                </div>
+
+                <div class="form-group">
+                  <label for="cert-status-filter" class="form-label">Status</label>
+                  <select id="cert-status-filter" class="form-control">
+                    <option value="all">All</option>
+                    <option value="pending">Pending</option>
+                    <option value="verified">Verified</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label for="cert-category-filter" class="form-label">Category</label>
+                  <select id="cert-category-filter" class="form-control">
+                    <option value="all">All Categories</option>
+                    <option value="FDP">FDP</option>
+                    <option value="Workshop">Workshop</option>
+                    <option value="Internship">Internship</option>
+                    <option value="Webinar">Webinar</option>
+                    <option value="Conference">Conference</option>
+                    <option value="Training">Training</option>
+                    <option value="Academic">Academic</option>
+                    <option value="Professional Certification">Professional Certification</option>
+                    <option value="Achievement">Achievement</option>
+                    <option value="Participation">Participation</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label for="cert-sort-order" class="form-label">Sort by Date</label>
+                  <select id="cert-sort-order" class="form-control">
+                    <option value="newest">Newest First</option>
+                    <option value="oldest">Oldest First</option>
+                  </select>
+                </div>
+
+                <div class="filter-reset-wrap">
+                  <button id="cert-reset-filters-btn" type="button" class="btn btn-secondary">
+                    Reset Filters
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <article class="card panel-card">
+              <div class="cert-list-header">
+                <div>
+                  <h3 style="margin-bottom: 0.25rem;">Uploaded Certificates</h3>
+                  <p class="panel-subtitle" style="margin-bottom: 0;">
+                    Certificates owned by <strong data-user-email>your account</strong>.
+                  </p>
+                </div>
+                <div class="export-actions">
+                  <button id="export-csv-btn" type="button" class="btn btn-secondary btn-sm">
+                    Export CSV
+                  </button>
+                  <button id="export-xlsx-btn" type="button" class="btn btn-secondary btn-sm">
+                    Export Excel
+                  </button>
+                  <button id="export-pdf-btn" type="button" class="btn btn-secondary btn-sm">
+                    Export PDF
+                  </button>
+                  <button id="refresh-certs-btn" type="button" class="btn btn-secondary btn-sm">
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              <div id="cert-list-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+              <div id="cert-list-loading" class="empty-state hidden">
+                Loading your uploaded certificates...
+              </div>
+
+              <div id="cert-empty-state" class="empty-state">
+                No certificates uploaded yet. Drag and drop files above to get started.
+              </div>
+
+              <div id="cert-table-wrap" class="cert-table-wrap hidden">
+                <table class="cert-table">
+                  <thead>
+                    <tr>
+                      <th>Filename</th>
+                      <th>Upload Date</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cert-table-body"></tbody>
+                </table>
+              </div>
+            </article>
+
+          </div>
+        </section>
+
+        <!-- Dedicated Categories Panel -->
+        <section data-section-panel="categories" class="hidden" aria-label="Categories section">
+          <div class="cert-stack">
+            <article id="semantic-search-panel" class="card panel-card semantic-hero-card">
+              <div class="cert-list-header" style="margin-bottom: 1rem;">
+                <div>
+                  <h2 style="margin: 0 0 0.25rem; font-size: 1.45rem;">AI Semantic Search</h2>
+                  <p class="panel-subtitle" style="margin: 0;">
+                    Find your certificates using natural language
+                  </p>
+                </div>
+              </div>
+
+              <div class="semantic-search-bar">
+                <div class="form-group" style="margin-bottom: 0; flex: 1 1 320px;">
+                  <label for="semantic-search-input" class="sr-only">AI Semantic Search Query</label>
+                  <input
+                    id="semantic-search-input"
+                    type="search"
+                    class="form-control semantic-input-lg"
+                    placeholder="Ask AI to find your certificates..."
+                    maxlength="500"
+                  />
+                </div>
+                <button id="semantic-search-btn" type="button" class="btn btn-primary semantic-search-btn-lg">
+                  <span aria-hidden="true">&#128269;</span>
+                  <span>Search</span>
+                </button>
+                <button id="semantic-clear-btn" type="button" class="btn btn-secondary semantic-search-btn-lg">
+                  Clear
+                </button>
+              </div>
+
+              <div id="semantic-search-alert" class="alert hidden" role="alert" aria-live="polite" style="margin-top: 0.9rem; margin-bottom: 0;"></div>
+
+              <div id="semantic-search-loading" class="empty-state hidden" style="margin-top: 0.9rem;">
+                Searching verified certificates...
+              </div>
+
+              <div id="semantic-search-empty" class="empty-state hidden" style="margin-top: 0.9rem;">
+                No matching verified certificates found for your query.
+              </div>
+
+              <div id="semantic-search-results" class="semantic-results-grid hidden" aria-live="polite"></div>
+            </article>
+
+            <article class="card panel-card">
+              <div class="cert-list-header">
+                <div>
+                  <h3 style="margin-bottom: 0.25rem;">Certificate Categories</h3>
+                  <p class="panel-subtitle" style="margin-bottom: 0;">
+                    Select a category card to view and review certificates in that category.
+                  </p>
+                </div>
+              </div>
+
+              <div id="categories-grid" class="categories-grid" aria-live="polite"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Profile & Account Management Panel -->
+        <section data-section-panel="profile" class="hidden" aria-label="Profile and account management">
+          <div class="cert-stack">
+            <div class="dashboard-panels">
+              <article id="profile-card-info" class="card panel-card">
+                <h3>My Profile</h3>
+                <p class="panel-subtitle">
+                  Account details retrieved from <code>GET /api/auth/me</code>.
+                </p>
+                <div class="detail-list">
+                  <div class="detail-item">
+                    <span class="detail-key">Account ID</span>
+                    <span class="detail-val" data-user-id>—</span>
+                  </div>
+                  <div class="detail-item">
+                    <span class="detail-key">Full Name</span>
+                    <span class="detail-val" data-user-name>—</span>
+                  </div>
+                  <div class="detail-item">
+                    <span class="detail-key">Email Address</span>
+                    <span class="detail-val" data-user-email>—</span>
+                  </div>
+                  <div class="detail-item">
+                    <span class="detail-key">Member Since</span>
+                    <span class="detail-val" data-user-created>—</span>
+                  </div>
+                </div>
+              </article>
+
+              <article id="profile-card-security" class="card panel-card">
+                <h3>Account Settings &amp; Security</h3>
+                <p class="panel-subtitle">
+                  Active session and credential protection summary.
+                </p>
+                <div class="detail-list" style="margin-bottom: 1.15rem;">
+                  <div class="detail-item">
+                    <span class="detail-key">Authentication</span>
+                    <span class="detail-val">Signed JWT Bearer Token</span>
+                  </div>
+                  <div class="detail-item">
+                    <span class="detail-key">Password Hashing</span>
+                    <span class="detail-val">Argon2id</span>
+                  </div>
+                  <div class="detail-item">
+                    <span class="detail-key">Session Storage</span>
+                    <span class="detail-val">Browser Session Storage</span>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-secondary" data-logout-btn>
+                  Log Out of Session
+                </button>
+              </article>
+            </div>
+
+            <article id="profile-card-password" class="card panel-card">
+              <h3>Change Password</h3>
+              <p class="panel-subtitle">
+                Verify your current password to set a new password. Changing your password signs out
+                all active sessions.
+              </p>
+
+              <div id="change-password-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+              <form id="change-password-form" novalidate>
+                <div class="review-form-grid">
+                  <div class="form-group review-form-full">
+                    <label for="current-password" class="form-label">Current Password</label>
+                    <div class="input-wrapper">
+                      <input
+                        id="current-password"
+                        name="current_password"
+                        type="password"
+                        class="form-control has-toggle"
+                        placeholder="Enter current password"
+                        autocomplete="current-password"
+                        required
+                      />
+                      <button
+                        type="button"
+                        class="password-toggle"
+                        data-toggle-password="current-password"
+                        aria-pressed="false"
+                      >
+                        Show
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="change-new-password" class="form-label">New Password</label>
+                    <div class="input-wrapper">
+                      <input
+                        id="change-new-password"
+                        name="new_password"
+                        type="password"
+                        class="form-control has-toggle"
+                        placeholder="Enter new strong password"
+                        autocomplete="new-password"
+                        required
+                        minlength="8"
+                        maxlength="128"
+                      />
+                      <button
+                        type="button"
+                        class="password-toggle"
+                        data-toggle-password="change-new-password"
+                        aria-pressed="false"
+                      >
+                        Show
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="change-confirm-password" class="form-label">Confirm New Password</label>
+                    <div class="input-wrapper">
+                      <input
+                        id="change-confirm-password"
+                        name="confirm_password"
+                        type="password"
+                        class="form-control has-toggle"
+                        placeholder="Re-enter new password"
+                        autocomplete="new-password"
+                        required
+                        minlength="8"
+                        maxlength="128"
+                      />
+                      <button
+                        type="button"
+                        class="password-toggle"
+                        data-toggle-password="change-confirm-password"
+                        aria-pressed="false"
+                      >
+                        Show
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="margin-top: 1rem;">
+                  <button id="change-password-submit" type="submit" class="btn btn-primary">
+                    Update Password
+                  </button>
+                </div>
+              </form>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Review & Verify Certificate Modal -->
+  <div
+    id="review-modal"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="review-modal-title"
+  >
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="review-modal-title">Review &amp; Verify Certificate</h2>
+          <p class="modal-subtitle">
+            File: <strong id="review-modal-filename">—</strong>
+            &nbsp;&middot;&nbsp;
+            <span id="review-modal-status-badge" class="badge badge-pending">pending</span>
+          </p>
+        </div>
+        <button
+          id="review-modal-close"
+          type="button"
+          class="modal-close-btn"
+          aria-label="Close review modal"
+        >
+          &times;
+        </button>
+      </div>
+
+      <div id="review-modal-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+      <div class="ai-extract-bar">
+        <p class="ai-extract-note">
+          Use AI to extract fields from this certificate. Nothing is saved or verified until you click
+          <strong>Approve</strong> or <strong>Reject</strong>.
+        </p>
+        <button id="review-extract-ai-btn" type="button" class="btn btn-secondary">
+          Extract with AI
+        </button>
+      </div>
+
+      <form id="review-certificate-form" novalidate>
+        <div class="review-form-grid">
+          <div class="form-group">
+            <label for="review-person-name" class="form-label">Person Name *</label>
+            <input
+              id="review-person-name"
+              name="person_name"
+              type="text"
+              class="form-control"
+              required
+              maxlength="255"
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="review-certificate-title" class="form-label">Certificate Title *</label>
+            <input
+              id="review-certificate-title"
+              name="certificate_title"
+              type="text"
+              class="form-control"
+              required
+              maxlength="255"
+            />
+          </div>
+
+          <div class="form-group review-form-full">
+            <label for="review-organizer" class="form-label">Organizer</label>
+            <input
+              id="review-organizer"
+              name="organizer"
+              type="text"
+              class="form-control"
+              maxlength="255"
+              placeholder="Issuing organization or institution"
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="review-start-date" class="form-label">Start Date</label>
+            <input id="review-start-date" name="start_date" type="date" class="form-control" />
+          </div>
+
+          <div class="form-group">
+            <label for="review-end-date" class="form-label">End Date</label>
+            <input id="review-end-date" name="end_date" type="date" class="form-control" />
+          </div>
+
+          <div class="form-group">
+            <label for="review-duration" class="form-label">Duration</label>
+            <input
+              id="review-duration"
+              name="duration"
+              type="text"
+              class="form-control"
+              maxlength="100"
+              placeholder="e.g. 5 days, 4 weeks"
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="review-category" class="form-label">Category</label>
+            <select id="review-category" name="category" class="form-control">
+              <option value="">-- Select Category --</option>
+              <option value="FDP">FDP</option>
+              <option value="Workshop">Workshop</option>
+              <option value="Internship">Internship</option>
+              <option value="Webinar">Webinar</option>
+              <option value="Conference">Conference</option>
+              <option value="Training">Training</option>
+              <option value="Academic">Academic</option>
+              <option value="Professional Certification">Professional Certification</option>
+              <option value="Achievement">Achievement</option>
+              <option value="Participation">Participation</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="review-additional-details-section" class="additional-details-box">
+          <div class="additional-details-title">Certificate-Specific Details</div>
+          <div id="review-additional-details-empty" class="field-hint" style="margin-top: 0;">
+            Not Available
+          </div>
+          <div id="review-additional-details-list" class="review-form-grid"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="review-cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="review-reject-btn" type="button" class="btn-danger-outline">Reject</button>
+          <button id="review-approve-btn" type="button" class="btn btn-primary">Approve</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/space-background.js"></script>
+</body>
+</html>
+

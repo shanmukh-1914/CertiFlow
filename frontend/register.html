@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Create Account — CertiFlow</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="auth-page">
+  <header class="auth-topbar">
+    <div class="container auth-topbar-inner">
+      <a href="index.html" class="brand">
+        <img src="assets/logo.svg" alt="CertiFlow logo" />
+        <span>CertiFlow</span>
+      </a>
+      <a href="login.html" class="btn btn-secondary">Log In</a>
+    </div>
+  </header>
+
+  <main class="auth-main">
+    <section class="card auth-card" aria-labelledby="register-heading">
+      <div class="auth-header">
+        <h1 id="register-heading">Create your account</h1>
+        <p>Start managing your certificates securely with CertiFlow.</p>
+      </div>
+
+      <div id="form-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+      <form id="register-form" novalidate>
+        <div class="form-group">
+          <label for="full-name" class="form-label">Full Name</label>
+          <input
+            id="full-name"
+            name="full_name"
+            type="text"
+            class="form-control"
+            placeholder="Ada Lovelace"
+            autocomplete="name"
+            required
+            maxlength="255"
+          />
+          <span id="full-name-error" class="field-error" aria-live="polite"></span>
+        </div>
+
+        <div class="form-group">
+          <label for="email" class="form-label">Email Address</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            class="form-control"
+            placeholder="ada@example.com"
+            autocomplete="email"
+            required
+          />
+          <span id="email-error" class="field-error" aria-live="polite"></span>
+        </div>
+
+        <div class="form-group">
+          <label for="password" class="form-label">Password</label>
+          <div class="input-wrapper">
+            <input
+              id="password"
+              name="password"
+              type="password"
+              class="form-control has-toggle"
+              placeholder="Minimum 8 characters"
+              autocomplete="new-password"
+              required
+              minlength="8"
+              maxlength="128"
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              data-toggle-password="password"
+              aria-pressed="false"
+            >
+              Show
+            </button>
+          </div>
+          <span class="field-hint">Use 8–128 characters. Stored securely with Argon2id hashing.</span>
+          <span id="password-error" class="field-error" aria-live="polite"></span>
+        </div>
+
+        <div class="form-group">
+          <label for="confirm-password" class="form-label">Confirm Password</label>
+          <div class="input-wrapper">
+            <input
+              id="confirm-password"
+              name="confirm_password"
+              type="password"
+              class="form-control has-toggle"
+              placeholder="Re-enter your password"
+              autocomplete="new-password"
+              required
+              minlength="8"
+              maxlength="128"
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              data-toggle-password="confirm-password"
+              aria-pressed="false"
+            >
+              Show
+            </button>
+          </div>
+          <span id="confirm-password-error" class="field-error" aria-live="polite"></span>
+        </div>
+
+        <button id="register-submit" type="submit" class="btn btn-primary btn-full">
+          Create Account
+        </button>
+      </form>
+
+      <p class="auth-footer-note">
+        Already have an account?
+        <a href="login.html" class="text-link">Sign in</a>
+      </p>
+    </section>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/register.js"></script>
+  <script src="js/space-background.js"></script>
+</body>
+</html>
+

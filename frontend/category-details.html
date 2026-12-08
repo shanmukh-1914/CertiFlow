@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Category Details — CertiFlow</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+  <div class="dashboard-shell">
+    <aside id="dashboard-sidebar" class="sidebar" aria-label="Dashboard sidebar">
+      <div class="sidebar-top">
+        <a href="index.html" class="brand">
+          <img src="assets/logo.svg" alt="CertiFlow logo" />
+          <span>CertiFlow</span>
+        </a>
+
+        <nav class="sidebar-nav" aria-label="Dashboard sections">
+          <a href="dashboard.html?section=overview" class="sidebar-link">
+            <span>Overview</span>
+          </a>
+          <a href="dashboard.html?section=certificates" class="sidebar-link">
+            <span>Certificates</span>
+          </a>
+          <a href="dashboard.html?section=categories" class="sidebar-link active" aria-current="page">
+            <span>Categories</span>
+          </a>
+          <a href="verified-certificates.html" class="sidebar-link">
+            <span>Verified Certificates</span>
+          </a>
+        </nav>
+      </div>
+    </aside>
+
+    <div class="dashboard-content">
+      <header class="dashboard-topbar">
+        <div class="topbar-left">
+          <button
+            id="drawer-toggle"
+            type="button"
+            class="mobile-menu-btn"
+            aria-label="Open navigation menu"
+            aria-expanded="false"
+            aria-controls="dashboard-sidebar"
+          >
+            <span aria-hidden="true">&#9776;</span>
+          </button>
+          <h1 class="topbar-title">Category Details</h1>
+        </div>
+
+        <div class="topbar-actions">
+          <a href="index.html" class="btn btn-ghost">Home</a>
+          <div id="profile-menu" class="profile-menu">
+            <button
+              id="profile-menu-btn"
+              type="button"
+              class="profile-trigger"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="profile-menu-dropdown"
+            >
+              <span class="profile-avatar" data-user-initials aria-hidden="true">U</span>
+              <span class="profile-trigger-name" data-user-name>Account</span>
+              <span class="profile-caret" aria-hidden="true">&#9662;</span>
+            </button>
+
+            <div id="profile-menu-dropdown" class="profile-dropdown hidden" role="menu">
+              <div class="profile-dropdown-header">
+                <div class="profile-dropdown-name" data-user-name>CertiFlow User</div>
+                <div class="profile-dropdown-email" data-user-email></div>
+              </div>
+              <a href="my-profile.html" class="profile-dropdown-item" role="menuitem">
+                My Profile
+              </a>
+              <a href="account-settings.html" class="profile-dropdown-item" role="menuitem">
+                Account Settings
+              </a>
+              <a href="security.html" class="profile-dropdown-item" role="menuitem">
+                Security
+              </a>
+              <a href="change-password.html" class="profile-dropdown-item" role="menuitem">
+                Change Password
+              </a>
+              <div class="profile-dropdown-divider" role="separator"></div>
+              <button type="button" class="profile-dropdown-item profile-dropdown-danger" role="menuitem" data-logout-btn>
+                Logout
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="dashboard-main">
+        <article class="card panel-card">
+          <div class="cert-list-header">
+            <div style="display: flex; align-items: center; gap: 0.85rem;">
+              <span id="cat-page-icon" class="category-icon" aria-hidden="true">&#128193;</span>
+              <div>
+                <h2 id="cat-page-title" style="margin: 0 0 0.2rem; font-size: 1.35rem;">Category</h2>
+                <p class="panel-subtitle" style="margin: 0;">
+                  Certificates belonging to this category for <strong data-user-name>your account</strong>.
+                </p>
+              </div>
+            </div>
+            <div class="export-actions">
+              <span id="cat-page-count" class="badge badge-accent">0 certificates</span>
+              <a href="dashboard.html?section=categories" class="btn btn-secondary btn-sm">
+                Back to Categories
+              </a>
+            </div>
+          </div>
+
+          <div id="cat-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+          <div id="cat-loading" class="empty-state hidden">
+            Loading category certificates...
+          </div>
+
+          <div id="cat-empty" class="empty-state hidden">
+            No certificates in this category yet. Upload or review a certificate to assign it here.
+          </div>
+
+          <div id="cat-table-wrap" class="cert-table-wrap hidden">
+            <table class="cert-table">
+              <thead>
+                <tr>
+                  <th>Person Name</th>
+                  <th>Certificate Title</th>
+                  <th>Organizer</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="cat-table-body"></tbody>
+            </table>
+          </div>
+        </article>
+      </main>
+    </div>
+  </div>
+
+  <!-- Review & Verify Certificate Modal -->
+  <div
+    id="review-modal"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="review-modal-title"
+  >
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="review-modal-title">Review &amp; Verify Certificate</h2>
+          <p class="modal-subtitle">
+            File: <strong id="review-modal-filename">—</strong>
+            &nbsp;&middot;&nbsp;
+            <span id="review-modal-status-badge" class="badge badge-pending">pending</span>
+          </p>
+        </div>
+        <button
+          id="review-modal-close"
+          type="button"
+          class="modal-close-btn"
+          aria-label="Close review modal"
+        >
+          &times;
+        </button>
+      </div>
+
+      <div id="review-modal-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+      <div class="ai-extract-bar">
+        <p class="ai-extract-note">
+          Use AI to extract fields from this certificate. Nothing is saved or verified until you click
+          <strong>Approve</strong> or <strong>Reject</strong>.
+        </p>
+        <button id="review-extract-ai-btn" type="button" class="btn btn-secondary">
+          Extract with AI
+        </button>
+      </div>
+
+      <form id="review-certificate-form" novalidate>
+        <div class="review-form-grid">
+          <div class="form-group">
+            <label for="review-person-name" class="form-label">Person Name *</label>
+            <input id="review-person-name" name="person_name" type="text" class="form-control" required maxlength="255" />
+          </div>
+
+          <div class="form-group">
+            <label for="review-certificate-title" class="form-label">Certificate Title *</label>
+            <input id="review-certificate-title" name="certificate_title" type="text" class="form-control" required maxlength="255" />
+          </div>
+
+          <div class="form-group review-form-full">
+            <label for="review-organizer" class="form-label">Organizer</label>
+            <input id="review-organizer" name="organizer" type="text" class="form-control" maxlength="255" />
+          </div>
+
+          <div class="form-group">
+            <label for="review-start-date" class="form-label">Start Date</label>
+            <input id="review-start-date" name="start_date" type="date" class="form-control" />
+          </div>
+
+          <div class="form-group">
+            <label for="review-end-date" class="form-label">End Date</label>
+            <input id="review-end-date" name="end_date" type="date" class="form-control" />
+          </div>
+
+          <div class="form-group">
+            <label for="review-duration" class="form-label">Duration</label>
+            <input id="review-duration" name="duration" type="text" class="form-control" maxlength="100" />
+          </div>
+
+          <div class="form-group">
+            <label for="review-category" class="form-label">Category</label>
+            <select id="review-category" name="category" class="form-control">
+              <option value="">-- Select Category --</option>
+              <option value="FDP">FDP</option>
+              <option value="Workshop">Workshop</option>
+              <option value="Internship">Internship</option>
+              <option value="Webinar">Webinar</option>
+              <option value="Conference">Conference</option>
+              <option value="Training">Training</option>
+              <option value="Academic">Academic</option>
+              <option value="Professional Certification">Professional Certification</option>
+              <option value="Achievement">Achievement</option>
+              <option value="Participation">Participation</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="review-additional-details-section" class="additional-details-box">
+          <div class="additional-details-title">Certificate-Specific Details</div>
+          <div id="review-additional-details-empty" class="field-hint" style="margin-top: 0;">
+            Not Available
+          </div>
+          <div id="review-additional-details-list" class="review-form-grid"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="review-cancel-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="review-reject-btn" type="button" class="btn-danger-outline">Reject</button>
+          <button id="review-approve-btn" type="button" class="btn btn-primary">Approve</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/category-details.js"></script>
+  <script src="js/space-background.js"></script>
+</body>
+</html>
+

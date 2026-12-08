@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CertiFlow — AI-Powered Certificate Extractor & Manager</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <nav class="navbar" aria-label="Primary navigation">
+        <a href="index.html" class="brand">
+          <img src="assets/logo.svg" alt="CertiFlow logo" />
+          <span>CertiFlow</span>
+        </a>
+
+        <div class="nav-links">
+          <a href="#features" class="nav-link">Features</a>
+          <a href="#workflow" class="nav-link">How It Works</a>
+          <a href="#security" class="nav-link">Security</a>
+        </div>
+
+        <div class="nav-actions">
+          <a href="login.html" class="btn btn-ghost" data-auth-guest>Log In</a>
+          <a href="register.html" class="btn btn-primary" data-auth-guest>Get Started</a>
+
+          <a href="dashboard.html" class="btn btn-secondary hidden" data-auth-user>Dashboard</a>
+          <button type="button" class="btn btn-primary hidden" data-auth-user data-logout-btn>
+            Log Out
+          </button>
+        </div>
+
+        <button
+          id="mobile-menu-btn"
+          type="button"
+          class="mobile-menu-btn"
+          aria-label="Toggle navigation menu"
+          aria-expanded="false"
+          aria-controls="mobile-nav-panel"
+        >
+          <span aria-hidden="true">&#9776;</span>
+        </button>
+      </nav>
+
+      <div id="mobile-nav-panel" class="mobile-nav-panel">
+        <a href="#features" class="nav-link">Features</a>
+        <a href="#workflow" class="nav-link">How It Works</a>
+        <a href="#security" class="nav-link">Security</a>
+        <a href="login.html" class="btn btn-secondary btn-full" data-auth-guest>Log In</a>
+        <a href="register.html" class="btn btn-primary btn-full" data-auth-guest>Get Started</a>
+        <a href="dashboard.html" class="btn btn-secondary btn-full hidden" data-auth-user>Dashboard</a>
+        <button type="button" class="btn btn-primary btn-full hidden" data-auth-user data-logout-btn>
+          Log Out
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="eyebrow">AI-Powered Certificate Intelligence</span>
+          <h1>Your Certificates. <span class="hero-highlight-word">One Intelligent Space.</span></h1>
+          <p class="hero-subtitle">
+            Upload, organize, verify and discover your certificates effortlessly with AI.
+          </p>
+          <div class="hero-cta">
+            <a href="register.html" class="btn btn-primary btn-lg" data-auth-guest>Get Started</a>
+            <a href="dashboard.html" class="btn btn-primary btn-lg hidden" data-auth-user>Open Dashboard</a>
+            <a href="#features" class="btn btn-secondary btn-lg">Explore Features</a>
+          </div>
+          <ul class="hero-highlights">
+            <li>Private per-user accounts</li>
+            <li>Argon2id + JWT authentication</li>
+            <li>FastAPI &amp; SQLite foundation</li>
+          </ul>
+        </div>
+
+        <aside class="hero-mockup-wrap" aria-label="CertiFlow certificate dashboard preview">
+          <div class="hero-float-pill hero-float-top">
+            <span class="float-dot"></span>
+            <span>AI Extraction Ready</span>
+          </div>
+
+          <div class="card hero-preview hero-dashboard-mockup">
+            <div class="preview-header">
+              <div>
+                <strong>CertiFlow Workspace</strong>
+                <div style="font-size: 0.82rem; color: var(--text-muted);">
+                  Verified Certificate Record
+                </div>
+              </div>
+              <span class="badge badge-success">Verified</span>
+            </div>
+            <div class="preview-fields">
+              <div class="preview-row">
+                <span class="preview-label">Recipient</span>
+                <span class="preview-value">Ada Lovelace</span>
+              </div>
+              <div class="preview-row">
+                <span class="preview-label">Title</span>
+                <span class="preview-value">Applied AI &amp; Systems Engineering</span>
+              </div>
+              <div class="preview-row">
+                <span class="preview-label">Organizer</span>
+                <span class="preview-value">Global Engineering Institute</span>
+              </div>
+              <div class="preview-row">
+                <span class="preview-label">Duration</span>
+                <span class="preview-value">8 Weeks (2026)</span>
+              </div>
+              <div class="preview-row">
+                <span class="preview-label">Category</span>
+                <span class="preview-value"><span class="badge badge-accent">Artificial Intelligence</span></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-float-pill hero-float-bottom">
+            <span>Semantic Search &bull; OCR &bull; Reports</span>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">Everything You Need</span>
+          <h2>Built for structured credential management</h2>
+          <p>
+            Every layer of CertiFlow is engineered to keep your certificates organized,
+            searchable, verified, and isolated to your account.
+          </p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="card feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/></svg>
+            </div>
+            <h3>AI Certificate Information Extraction</h3>
+            <p>
+              Groq-powered structuring maps raw document text into recipient, title, organizer,
+              dates, duration, and certificate-specific details.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10"/><path d="M7 12h6"/></svg>
+            </div>
+            <h3>Smart Certificate Management</h3>
+            <p>
+              Organize academic, internship, workshop, and professional credentials across
+              11 curated categories in one private workspace.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </div>
+            <h3>OCR PDF &amp; Image Processing</h3>
+            <p>
+              PyMuPDF digital text extraction paired with Tesseract OCR fallback for scanned
+              PDF, JPG, JPEG, and PNG certificates.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </div>
+            <h3>AI Semantic Search</h3>
+            <p>
+              Hugging Face embeddings paired with ChromaDB let you find verified credentials by
+              natural language, topic, skill, or issuer.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            </div>
+            <h3>Certificate Review &amp; Verification</h3>
+            <p>
+              Review extracted fields side-by-side with the original document, edit metadata,
+              and approve or reject certificates with one click.
+            </p>
+          </article>
+
+          <article class="card feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </div>
+            <h3>PDF, Excel and CSV Reports</h3>
+            <p>
+              Export filtered certificate records into formatted PDFs, Excel workbooks, or
+              CSV spreadsheets whenever you need them.
+            </p>
+          </article>
+
+          <article class="card feature-card" id="security">
+            <div class="feature-icon">04</div>
+            <h3>Private Access Control</h3>
+            <p>
+              Passwords are protected with Argon2id hashing and routes are guarded with signed
+              JWT bearer tokens.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="workflow" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>How CertiFlow works</h2>
+          <p>Start with your private account today while extraction and search modules roll out.</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="card step-card">
+            <div class="step-number">Step 1</div>
+            <h3>Create Your Account</h3>
+            <p>Register with your name and email to provision your isolated CertiFlow workspace.</p>
+          </article>
+
+          <article class="card step-card">
+            <div class="step-number">Step 2</div>
+            <h3>Sign In Securely</h3>
+            <p>Authenticate via FastAPI JWT tokens to access your personal dashboard and profile.</p>
+          </article>
+
+          <article class="card step-card">
+            <div class="step-number">Step 3</div>
+            <h3>Organize &amp; Verify</h3>
+            <p>Manage structured certificates, categories, and verification statuses in one place.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="card cta-banner">
+          <div>
+            <h2>Ready to set up your CertiFlow workspace?</h2>
+            <p>Create an account in seconds or sign in to view your dashboard.</p>
+          </div>
+          <div class="hero-cta" style="margin-bottom: 0;">
+            <a href="register.html" class="btn btn-primary" data-auth-guest>Create Account</a>
+            <a href="login.html" class="btn btn-secondary" data-auth-guest>Log In</a>
+            <a href="dashboard.html" class="btn btn-primary hidden" data-auth-user>Go to Dashboard</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>&copy; 2026 CertiFlow. AI-Powered Certificate Information Extractor &amp; Manager.</span>
+      <span>Built with HTML, CSS, Vanilla JS &amp; FastAPI</span>
+    </div>
+  </footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/landing.js"></script>
+  <script src="js/space-background.js"></script>
+</body>
+</html>
+

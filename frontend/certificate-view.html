@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Certificate Details — CertiFlow</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+  <div class="dashboard-shell">
+    <aside id="dashboard-sidebar" class="sidebar" aria-label="Dashboard sidebar">
+      <div class="sidebar-top">
+        <a href="index.html" class="brand">
+          <img src="assets/logo.svg" alt="CertiFlow logo" />
+          <span>CertiFlow</span>
+        </a>
+
+        <nav class="sidebar-nav" aria-label="Dashboard sections">
+          <a href="dashboard.html?section=overview" class="sidebar-link">
+            <span>Overview</span>
+          </a>
+          <a href="dashboard.html?section=certificates" class="sidebar-link active" aria-current="page">
+            <span>Certificates</span>
+          </a>
+          <a href="dashboard.html?section=categories" class="sidebar-link">
+            <span>Categories</span>
+          </a>
+          <a href="verified-certificates.html" class="sidebar-link">
+            <span>Verified Certificates</span>
+          </a>
+        </nav>
+      </div>
+    </aside>
+
+    <div class="dashboard-content">
+      <header class="dashboard-topbar">
+        <div class="topbar-left">
+          <button
+            id="drawer-toggle"
+            type="button"
+            class="mobile-menu-btn"
+            aria-label="Open navigation menu"
+            aria-expanded="false"
+            aria-controls="dashboard-sidebar"
+          >
+            <span aria-hidden="true">&#9776;</span>
+          </button>
+          <h1 class="topbar-title">Certificate Details</h1>
+        </div>
+
+        <div class="topbar-actions">
+          <a href="index.html" class="btn btn-ghost">Home</a>
+          <div id="profile-menu" class="profile-menu">
+            <button
+              id="profile-menu-btn"
+              type="button"
+              class="profile-trigger"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="profile-menu-dropdown"
+            >
+              <span class="profile-avatar" data-user-initials aria-hidden="true">U</span>
+              <span class="profile-trigger-name" data-user-name>Account</span>
+              <span class="profile-caret" aria-hidden="true">&#9662;</span>
+            </button>
+
+            <div id="profile-menu-dropdown" class="profile-dropdown hidden" role="menu">
+              <div class="profile-dropdown-header">
+                <div class="profile-dropdown-name" data-user-name>CertiFlow User</div>
+                <div class="profile-dropdown-email" data-user-email></div>
+              </div>
+              <a href="my-profile.html" class="profile-dropdown-item" role="menuitem">
+                My Profile
+              </a>
+              <a href="account-settings.html" class="profile-dropdown-item" role="menuitem">
+                Account Settings
+              </a>
+              <a href="security.html" class="profile-dropdown-item" role="menuitem">
+                Security
+              </a>
+              <a href="change-password.html" class="profile-dropdown-item" role="menuitem">
+                Change Password
+              </a>
+              <div class="profile-dropdown-divider" role="separator"></div>
+              <button type="button" class="profile-dropdown-item profile-dropdown-danger" role="menuitem" data-logout-btn>
+                Logout
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="dashboard-main">
+        <article class="card panel-card">
+          <div class="cert-list-header">
+            <div>
+              <h2 id="cert-view-title" style="margin: 0 0 0.25rem; font-size: 1.4rem;">
+                Certificate Details
+              </h2>
+              <p class="panel-subtitle" style="margin: 0;">
+                Status: <span id="cert-view-status-badge" class="badge badge-pending">pending</span>
+              </p>
+            </div>
+            <div class="export-actions">
+              <button id="cert-view-download-details-btn" type="button" class="btn btn-primary btn-sm hidden">
+                Download Details
+              </button>
+              <a id="cert-view-back-btn" href="dashboard.html?section=certificates" class="btn btn-secondary btn-sm">
+                Back to Certificates
+              </a>
+            </div>
+          </div>
+
+          <div id="cert-view-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+          <div id="cert-view-loading" class="empty-state">
+            Loading certificate details...
+          </div>
+        </article>
+
+        <div id="cert-view-content" class="cert-stack hidden">
+          <div class="dashboard-panels">
+            <article class="card panel-card">
+              <h3>Certificate Information</h3>
+              <p class="panel-subtitle">Core verified or extracted certificate metadata.</p>
+              <div id="cert-view-common-list" class="detail-list"></div>
+            </article>
+
+            <article class="card panel-card">
+              <h3>Certificate-Specific Details</h3>
+              <p class="panel-subtitle">Dynamic fields extracted for this certificate type.</p>
+              <div id="cert-view-additional-list" class="detail-list"></div>
+            </article>
+          </div>
+
+          <article class="card panel-card">
+            <div class="cert-list-header">
+              <div>
+                <h3 style="margin-bottom: 0.2rem;">Original Certificate Document</h3>
+                <p class="panel-subtitle" style="margin-bottom: 0;">
+                  Preview of the uploaded certificate file.
+                </p>
+              </div>
+              <button id="cert-view-zoom-btn" type="button" class="btn btn-secondary btn-sm hidden">
+                Zoom In
+              </button>
+            </div>
+
+            <div id="cert-view-doc-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+            <div id="cert-view-doc-loading" class="empty-state hidden">
+              Loading certificate document...
+            </div>
+            <div id="cert-view-doc-body" class="preview-modal-body hidden"></div>
+          </article>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/certificate-view.js"></script>
+  <script src="js/space-background.js"></script>
+</body>
+</html>
+

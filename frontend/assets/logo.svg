@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none" role="img" aria-label="CertiFlow logo">
+  <rect width="40" height="40" rx="10" fill="#E9964D" />
+  <path d="M12 11.5C12 10.6716 12.6716 10 13.5 10H23.5L28 14.5V28.5C28 29.3284 27.3284 30 26.5 30H13.5C12.6716 30 12 29.3284 12 28.5V11.5Z" fill="#FFFFFF" />
+  <path d="M23 10V14.5C23 14.7761 23.2239 15 23.5 15H28" stroke="#E9964D" stroke-width="1.6" stroke-linecap="round" />
+  <path d="M16 21.2L18.7 23.9L24.2 18.2" stroke="#493A2D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
+

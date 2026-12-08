@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In — CertiFlow</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="auth-page">
+  <header class="auth-topbar">
+    <div class="container auth-topbar-inner">
+      <a href="index.html" class="brand">
+        <img src="assets/logo.svg" alt="CertiFlow logo" />
+        <span>CertiFlow</span>
+      </a>
+      <a href="register.html" class="btn btn-secondary">Create Account</a>
+    </div>
+  </header>
+
+  <main class="auth-main">
+    <section class="card auth-card" aria-labelledby="login-heading">
+      <div class="auth-header">
+        <h1 id="login-heading">Welcome back</h1>
+        <p>Sign in to access your CertiFlow dashboard.</p>
+      </div>
+
+      <div id="form-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+      <form id="login-form" novalidate>
+        <div class="form-group">
+          <label for="email" class="form-label">Email Address</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            class="form-control"
+            placeholder="ada@example.com"
+            autocomplete="email"
+            required
+          />
+          <span id="email-error" class="field-error" aria-live="polite"></span>
+        </div>
+
+        <div class="form-group">
+          <div class="form-label-row">
+            <label for="password" class="form-label">Password</label>
+            <a href="forgot-password.html" class="label-link">Forgot Password?</a>
+          </div>
+          <div class="input-wrapper">
+            <input
+              id="password"
+              name="password"
+              type="password"
+              class="form-control has-toggle"
+              placeholder="Enter your password"
+              autocomplete="current-password"
+              required
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              data-toggle-password="password"
+              aria-pressed="false"
+            >
+              Show
+            </button>
+          </div>
+          <span id="password-error" class="field-error" aria-live="polite"></span>
+        </div>
+
+        <button id="login-submit" type="submit" class="btn btn-primary btn-full">
+          Sign In
+        </button>
+      </form>
+
+      <p class="auth-footer-note">
+        New to CertiFlow?
+        <a href="register.html" class="text-link">Create an account</a>
+      </p>
+    </section>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/login.js"></script>
+  <script src="js/space-background.js"></script>
+</body>
+</html>
+
