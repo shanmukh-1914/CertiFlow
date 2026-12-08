@@ -162,7 +162,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
 
       try {
-        await window.CertiFlowAPI.changePassword(token, currentPassword, newPassword);
+        await window.CertiFlowAPI.changePassword(token, {
+          current_password: currentPassword,
+          new_password: newPassword,
+          confirm_password: confirmPassword,
+        });
         showAlert("success", "Password updated successfully. Redirecting to login...");
         window.CertiFlowAuth.clearAuth();
         setTimeout(() => {

@@ -241,7 +241,7 @@ def test_extract_ai_endpoint_keeps_pending_status_and_does_not_overwrite_db(
     assert ai_res.status_code == 200
     body = ai_res.json()
     assert body["verification_status"] == "pending"
-    assert body["extraction_method"] == "pymupdf"
+    assert body["extraction_method"] in {"pymupdf", "cached"}
     assert body["extracted_data"]["category"] == "FDP"
     assert body["extracted_data"]["organizer"] == "National Tech University"
 

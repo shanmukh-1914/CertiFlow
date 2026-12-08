@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend.models import User
+from backend.services.rate_limit_service import rate_limit
 from backend.schemas import (
     CertificateAIExtractionResponse,
     CertificateRenameRequest,
@@ -177,6 +178,7 @@ def _run_batch_extraction(certificate_ids: list[int]) -> None:
     "/upload",
     response_model=CertificateUploadResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("certificates_upload", max_requests=10, window_seconds=60))],
     summary="Upload one or more certificates",
     description="Accepts PDF, JPG, JPEG, and PNG files (max 10 MB each) for the authenticated user.",
 )
@@ -187,15 +189,24 @@ async def upload_certificates(
     db: Session = Depends(get_db),
 ) -> CertificateUploadResponse:
     """Validate, store, and queue automatic OCR/AI extraction for uploaded certificates."""
-    records = await upload_certificates_for_user(db=db, current_user=current_user, files=files)
+    records, rejected_files = await upload_certificates_for_user(
+        db=db, current_user=current_user, files=files
+    )
     if records:
         background_tasks.add_task(_run_batch_extraction, [record.id for record in records])
     items = [to_certificate_response(record) for record in records]
     noun = "certificate" if len(items) == 1 else "certificates"
+    message = f"Successfully uploaded {len(items)} {noun}."
+    if rejected_files:
+        message = (
+            f"Uploaded {len(items)} {noun}; "
+            f"{len(rejected_files)} file(s) rejected as not supported."
+        )
     return CertificateUploadResponse(
-        message=f"Successfully uploaded {len(items)} {noun}.",
+        message=message,
         uploaded_count=len(items),
         certificates=items,
+        rejected_files=rejected_files,
     )
 
 
@@ -595,6 +606,7 @@ def extract_certificate_text(
     "/{certificate_id}/extract-ai",
     response_model=CertificateAIExtractionResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit("certificates_extract_ai", max_requests=10, window_seconds=60))],
     summary="Extract structured certificate fields with Groq AI",
     description="Extracts raw text and uses Groq AI to return structured fields for user review.",
 )
@@ -610,6 +622,7 @@ def extract_certificate_ai_fields(
         return CertificateAIExtractionResponse(
             certificate_id=record.id,
             filename=record.certificate_title,
+            verification_status=record.verification_status,
             extraction_method="cached",
             character_count=0,
             extracted_data={
@@ -665,6 +678,7 @@ def extract_certificate_ai_fields(
     "/semantic-search",
     response_model=SemanticSearchResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit("certificates_semantic_search", max_requests=30, window_seconds=60))],
     summary="Semantic search over verified certificates",
     description="Searches the authenticated user's verified certificates using natural language.",
 )

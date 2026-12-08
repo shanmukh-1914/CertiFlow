@@ -84,6 +84,7 @@
     setAuthSession,
     setStoredUser,
     clearAuthSession,
+    clearAuth: clearAuthSession,
     isAuthenticated,
     requireAuth,
     redirectIfAuthenticated,

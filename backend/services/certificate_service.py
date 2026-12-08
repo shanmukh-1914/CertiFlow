@@ -1,5 +1,6 @@
 """Certificate upload validation, secure file storage, and SQLite CRUD operations."""
 
+import asyncio
 import os
 import re
 import uuid
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 from backend.models import Certificate, User
 from backend.schemas import CertificateResponse, CertificateReviewRequest, SemanticSearchResult
 from backend.services.auth_service import ensure_user_owns_resource
+from backend.services.certificate_validation_service import validate_certificate_content
 from backend.services.vector_service import (
     VectorServiceError,
     delete_certificate_embedding,
@@ -141,27 +143,47 @@ async def upload_certificates_for_user(
     db: Session,
     current_user: User,
     files: list[UploadFile],
-) -> list[Certificate]:
-    """Validate, persist to disk with unique names, and record Certificate rows."""
+) -> tuple[list[Certificate], list[dict[str, str]]]:
+    """Validate each file independently, persist valid certificates, and report rejected files."""
     if not files:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Please select at least one certificate file to upload.",
         )
 
-    validated_files: list[tuple[str, str, bytes]] = []
+    validated_items: list[tuple[str, str, bytes, str, object]] = []
+    rejected_files: list[dict[str, str]] = []
+    first_error: HTTPException | None = None
+
     for upload_file in files:
+        filename = upload_file.filename or "file"
         try:
-            validated_files.append(await _read_and_validate_file(upload_file))
+            safe_name, extension, content = await _read_and_validate_file(upload_file)
+            extracted_text, fields = await asyncio.to_thread(
+                validate_certificate_content, content, extension
+            )
+            validated_items.append((safe_name, extension, content, extracted_text, fields))
+        except HTTPException as exc:
+            if first_error is None:
+                first_error = exc
+            rejected_files.append({"filename": filename, "reason": str(exc.detail)})
         finally:
             await upload_file.close()
+
+    if not validated_items:
+        if first_error is not None:
+            raise first_error
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="No valid certificates were uploaded.",
+        )
 
     upload_dir = get_upload_dir()
     written_paths: list[Path] = []
     created_records: list[Certificate] = []
 
     try:
-        for safe_name, extension, content in validated_files:
+        for safe_name, extension, content, extracted_text, fields in validated_items:
             unique_filename = f"user_{current_user.id}_{uuid.uuid4().hex}{extension}"
             destination = (upload_dir / unique_filename).resolve()
             if not destination.is_relative_to(upload_dir):
@@ -173,10 +195,30 @@ async def upload_certificates_for_user(
             destination.write_bytes(content)
             written_paths.append(destination)
 
+            has_extracted = any(
+                [
+                    fields.person_name,
+                    fields.certificate_title,
+                    fields.organizer,
+                    fields.start_date,
+                    fields.end_date,
+                    fields.duration,
+                    fields.category,
+                    fields.additional_details,
+                ]
+            )
             certificate = Certificate(
                 user_id=current_user.id,
-                person_name=current_user.full_name,
-                certificate_title=safe_name,
+                person_name=fields.person_name or current_user.full_name,
+                certificate_title=fields.certificate_title or safe_name,
+                organizer=fields.organizer,
+                start_date=fields.start_date,
+                end_date=fields.end_date,
+                duration=fields.duration,
+                category=fields.category,
+                additional_details=fields.additional_details,
+                extraction_status="completed" if has_extracted else "queued",
+                extraction_error=None,
                 file_path=str(destination),
                 verification_status="pending",
             )
@@ -186,7 +228,7 @@ async def upload_certificates_for_user(
         db.commit()
         for record in created_records:
             db.refresh(record)
-        return created_records
+        return created_records, rejected_files
     except Exception:
         db.rollback()
         for path in written_paths:

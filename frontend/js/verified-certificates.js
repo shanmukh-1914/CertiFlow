@@ -122,6 +122,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     backdrop.addEventListener("click", closeDrawer);
   }
 
+  if (sidebar) {
+    sidebar.querySelectorAll(".sidebar-link").forEach((link) => {
+      link.addEventListener("click", closeDrawer);
+    });
+  }
+
   function closeProfileMenu() {
     if (profileDropdown) {
       profileDropdown.classList.add("hidden");
@@ -277,7 +283,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     }
 
-    const baseRaw = (cert && (cert.certificate_title || cert.filename)) || "certificate";
+    const baseRaw =
+      (cert &&
+        ((cert.custom_display_name && cert.custom_display_name.trim()) ||
+          cert.certificate_title ||
+          cert.filename)) ||
+      "certificate";
     const withoutExt = baseRaw.replace(/\.(pdf|jpg|jpeg|png)$/i, "");
     const sanitized = withoutExt
       .replace(/[<>:"/\\|?*\x00-\x1F]+/g, "_")
@@ -742,13 +753,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         saveRenameBtn.addEventListener("click", async () => {
           const nextName = (renameInput.value || "").trim();
           if (!nextName) {
-            setAlert(pageAlert, "error", "Display name cannot be empty.");
+            setAlert(verifiedAlert, "error", "Display name cannot be empty.");
             return;
           }
           saveRenameBtn.disabled = true;
           cancelRenameBtn.disabled = true;
           saveRenameBtn.textContent = "Saving...";
-          setAlert(pageAlert, "", "");
+          setAlert(verifiedAlert, "", "");
           try {
             const updated = await window.CertiFlowAPI.renameCertificate(token, cert.id, nextName);
             cert.custom_display_name = updated.custom_display_name;
@@ -756,7 +767,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             renameBox.classList.add("hidden");
           } catch (err) {
             if (handleUnauthorized(err)) return;
-            setAlert(pageAlert, "error", (err && err.message) || "Failed to rename certificate.");
+            setAlert(verifiedAlert, "error", (err && err.message) || "Failed to rename certificate.");
           } finally {
             saveRenameBtn.disabled = false;
             cancelRenameBtn.disabled = false;
@@ -854,6 +865,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         downloadMenu.setAttribute("role", "menu");
 
         [
+          { label: "Download Original Certificate", fmt: "original" },
           { label: "Download PDF", fmt: "pdf" },
           { label: "Download Excel", fmt: "xlsx" },
           { label: "Download CSV", fmt: "csv" },
@@ -867,8 +879,25 @@ document.addEventListener("DOMContentLoaded", async () => {
             downloadMenu.classList.add("hidden");
             downloadIconBtn.setAttribute("aria-expanded", "false");
             downloadIconBtn.disabled = true;
-            setAlert(pageAlert, "", "");
+            setAlert(verifiedAlert, "", "");
             try {
+              if (fmt === "original") {
+                const { blob, contentType } = await window.CertiFlowAPI.fetchCertificateBlob(
+                  token,
+                  cert.id,
+                  "file"
+                );
+                const filename = buildDownloadFilename(cert, contentType);
+                const url = window.URL.createObjectURL(blob);
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = filename;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+                return;
+              }
               const res = await fetch(
                 `${window.CertiFlowConfig.API_BASE_URL}/api/certificates/export/${fmt}?certificate_id=${encodeURIComponent(cert.id)}`,
                 { headers: { Authorization: `Bearer ${token}` } }
@@ -898,7 +927,7 @@ document.addEventListener("DOMContentLoaded", async () => {
               link.remove();
               setTimeout(() => window.URL.revokeObjectURL(url), 1000);
             } catch (err) {
-              setAlert(pageAlert, "error", (err && err.message) || "Download failed.");
+              setAlert(verifiedAlert, "error", (err && err.message) || "Download failed.");
             } finally {
               downloadIconBtn.disabled = false;
             }

@@ -280,6 +280,13 @@ class CertificateResponse(BaseModel):
     created_at: datetime = Field(..., description="UTC timestamp when uploaded.")
 
 
+class RejectedUploadItem(BaseModel):
+    """Details about an uploaded file that was rejected during validation."""
+
+    filename: str = Field(..., description="Original filename.")
+    reason: str = Field(..., description="Reason the file was rejected.")
+
+
 class CertificateUploadResponse(BaseModel):
     """Response returned after uploading one or more certificate files."""
 
@@ -288,6 +295,10 @@ class CertificateUploadResponse(BaseModel):
     certificates: list[CertificateResponse] = Field(
         ...,
         description="Created certificate metadata records.",
+    )
+    rejected_files: list[RejectedUploadItem] = Field(
+        default_factory=list,
+        description="Files rejected during certificate-content validation.",
     )
 
 
@@ -363,7 +374,16 @@ class ExtractedCertificateFields(BaseModel):
         if not cleaned or cleaned.lower() in {"null", "none", "n/a", "unknown"}:
             return None
         lookup = {item.lower(): item for item in ALLOWED_CERTIFICATE_CATEGORIES}
-        matched = lookup.get(cleaned.lower())
+        synonyms = {
+            "course": "Training",
+            "course completion": "Training",
+            "online course": "Training",
+            "seminar": "Conference",
+            "certification": "Professional Certification",
+            "appreciation": "Achievement",
+        }
+        lowered = cleaned.lower()
+        matched = lookup.get(lowered) or synonyms.get(lowered)
         if matched is None:
             raise ValueError(
                 f"Invalid category '{cleaned}'. Allowed: {', '.join(ALLOWED_CERTIFICATE_CATEGORIES)}"
@@ -458,7 +478,16 @@ class CertificateReviewRequest(BaseModel):
         if not cleaned:
             return None
         lookup = {item.lower(): item for item in ALLOWED_CERTIFICATE_CATEGORIES}
-        matched = lookup.get(cleaned.lower())
+        synonyms = {
+            "course": "Training",
+            "course completion": "Training",
+            "online course": "Training",
+            "seminar": "Conference",
+            "certification": "Professional Certification",
+            "appreciation": "Achievement",
+        }
+        lowered = cleaned.lower()
+        matched = lookup.get(lowered) or synonyms.get(lowered)
         if matched is None:
             raise ValueError(
                 f"Invalid category '{cleaned}'. Allowed: {', '.join(ALLOWED_CERTIFICATE_CATEGORIES)}"
@@ -563,3 +592,24 @@ class ReindexResponse(BaseModel):
     message: str
     indexed_count: int
 
+
+
+class CertificateValidationAndExtractionResult(BaseModel):
+    """Combined Groq AI classification and structured extraction result."""
+
+    is_certificate: bool = Field(
+        ...,
+        description="True only if the document is genuinely a certificate.",
+    )
+    confidence: float | None = Field(
+        default=None,
+        description="Classification confidence score between 0 and 1.",
+    )
+    reason: str | None = Field(
+        default=None,
+        description="Brief explanation of the classification decision.",
+    )
+    extracted_fields: ExtractedCertificateFields | None = Field(
+        default=None,
+        description="Structured certificate fields when is_certificate is true.",
+    )

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend.models import User
+from backend.services.rate_limit_service import rate_limit
 from backend.schemas import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
@@ -77,6 +78,7 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)) -> Use
     "/login",
     response_model=TokenResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit("auth_login", max_requests=5, window_seconds=60))],
     summary="Authenticate user and issue JWT",
     description="Validates email and password credentials and returns a JWT bearer token.",
 )
@@ -111,6 +113,7 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)) -> TokenResp
     "/forgot-password",
     response_model=ForgotPasswordResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit("auth_forgot_password", max_requests=3, window_seconds=900))],
     summary="Request password reset OTP",
     description="Sends a 6-digit verification code if the email is registered without disclosing account existence.",
 )
@@ -198,6 +201,7 @@ def verify_reset_otp(
     "/reset-password",
     response_model=MessageResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit("auth_reset_password", max_requests=5, window_seconds=900))],
     summary="Reset password with verified token",
     description="Updates the user's password after OTP verification and invalidates active JWT sessions.",
 )

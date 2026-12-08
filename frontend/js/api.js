@@ -47,11 +47,14 @@
         headers,
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       });
-    } catch (_networkError) {
+    } catch (networkError) {
+      console.error("[CertiFlowAPI] Network error for", options.method || "GET", url, networkError);
       const error = new Error(
         "Unable to reach the CertiFlow API server. Verify the backend is running."
       );
       error.status = 0;
+      error.url = url;
+      error.cause = networkError;
       throw error;
     }
 
@@ -116,11 +119,19 @@
         body: data,
       });
     },
-    changePassword(token, data) {
+    changePassword(token, data, newPassword, confirmPassword) {
+      const payload =
+        typeof data === "string"
+          ? {
+              current_password: data,
+              new_password: newPassword,
+              confirm_password: confirmPassword !== undefined ? confirmPassword : newPassword,
+            }
+          : data;
       return apiRequest("/api/auth/change-password", {
         method: "POST",
         token,
-        body: data,
+        body: payload,
       });
     },
     uploadCertificates(token, files, onProgress) {
@@ -163,10 +174,12 @@
         });
 
         xhr.addEventListener("error", () => {
+          console.error("[CertiFlowAPI] XHR upload network error for", `${baseUrl}/api/certificates/upload`);
           const error = new Error(
             "Unable to reach the CertiFlow API server. Verify the backend is running."
           );
           error.status = 0;
+          error.url = `${baseUrl}/api/certificates/upload`;
           reject(error);
         });
 
@@ -254,11 +267,14 @@
       let response;
       try {
         response = await fetch(url, { method: "GET", headers });
-      } catch (_networkError) {
+      } catch (networkError) {
+        console.error("[CertiFlowAPI] Blob fetch network error for", url, networkError);
         const error = new Error(
           "Unable to reach the CertiFlow API server. Verify the backend is running."
         );
         error.status = 0;
+        error.url = url;
+        error.cause = networkError;
         throw error;
       }
 
@@ -311,11 +327,14 @@
       let response;
       try {
         response = await fetch(url, { method: "GET", headers });
-      } catch (_networkError) {
+      } catch (networkError) {
+        console.error("[CertiFlowAPI] Blob fetch network error for", url, networkError);
         const error = new Error(
           "Unable to reach the CertiFlow API server. Verify the backend is running."
         );
         error.status = 0;
+        error.url = url;
+        error.cause = networkError;
         throw error;
       }
 

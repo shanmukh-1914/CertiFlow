@@ -147,6 +147,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     backdrop.addEventListener("click", closeDrawer);
   }
 
+  if (sidebar) {
+    sidebar.querySelectorAll("a.sidebar-link").forEach((link) => {
+      link.addEventListener("click", closeDrawer);
+    });
+  }
+
   const navButtons = document.querySelectorAll("[data-section-target]");
   const sections = document.querySelectorAll("[data-section-panel]");
 
@@ -1021,6 +1027,20 @@ document.addEventListener("DOMContentLoaded", async () => {
           result && Array.isArray(result.certificates)
             ? result.certificates.map((c) => c && c.id).filter(Boolean)
             : [];
+        const rejectedFiles =
+          result && Array.isArray(result.rejected_files) ? result.rejected_files : [];
+
+        if (rejectedFiles.length > 0) {
+          const rejectedSummary = rejectedFiles
+            .map((item) => `Not Supported (${item.filename}): ${item.reason}`)
+            .join(" | ");
+          setAlert(uploadAlert, "error", rejectedSummary);
+          if (uploadedIds.length === 0) {
+            return;
+          }
+          await loadCertificates();
+        }
+
         const storedUser = window.CertiFlowAuth && window.CertiFlowAuth.getStoredUser();
         const queueKey = `certiflow_review_queue_${(storedUser && storedUser.id) || "user"}`;
         if (uploadedIds.length > 1) {
@@ -1046,7 +1066,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (handleUnauthorized(error)) {
           return;
         }
-        setAlert(uploadAlert, "error", error.message || "Certificate upload failed.");
+        const msg =
+          error && error.status === 422
+            ? `Not Supported: ${error.message}`
+            : (error && error.message) || "Certificate upload failed.";
+        setAlert(uploadAlert, "error", msg);
       } finally {
         isUploading = false;
         uploadSubmitBtn.textContent = "Upload Selected Files";

@@ -51,6 +51,24 @@ class HealthResponse(BaseModel):
     version: str = Field(..., description="API semantic version.", examples=[APP_VERSION])
 
 
+def resolve_cors_origins() -> list[str]:
+    """Resolve allowed CORS origins based on ENVIRONMENT/APP_ENV and CORS_ORIGINS."""
+    environment = os.getenv("ENVIRONMENT", os.getenv("APP_ENV", "development")).strip().lower()
+    default_dev_origins = "http://127.0.0.1:5500,http://localhost:5500"
+    cors_origins_raw = os.getenv(
+        "CORS_ORIGINS",
+        "" if environment == "production" else default_dev_origins,
+    )
+    cors_origins = [origin.strip() for origin in cors_origins_raw.split(",") if origin.strip()]
+    if environment == "production":
+        if not cors_origins or any("*" in origin for origin in cors_origins):
+            raise RuntimeError(
+                "CORS_ORIGINS must be explicitly configured with non-wildcard origin(s) in production."
+            )
+        return cors_origins
+    return cors_origins or ["http://127.0.0.1:5500", "http://localhost:5500"]
+
+
 def create_application() -> FastAPI:
     """Create and configure the FastAPI application instance."""
     application = FastAPI(
@@ -62,11 +80,9 @@ def create_application() -> FastAPI:
         redoc_url="/redoc",
     )
 
-    cors_origins_raw = os.getenv("CORS_ORIGINS", "*")
-    cors_origins = [origin.strip() for origin in cors_origins_raw.split(",") if origin.strip()]
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=cors_origins or ["*"],
+        allow_origins=resolve_cors_origins(),
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],

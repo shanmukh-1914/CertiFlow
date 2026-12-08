@@ -182,7 +182,7 @@ def delete_certificate_embedding(
         raise VectorDatabaseError("Failed to remove certificate from ChromaDB.") from exc
 
 
-DEFAULT_MIN_SIMILARITY_SCORE = 0.35
+DEFAULT_MIN_SIMILARITY_SCORE = 0.48
 
 
 def get_min_similarity_score() -> float:

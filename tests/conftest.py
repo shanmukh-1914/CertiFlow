@@ -1,0 +1,26 @@
+"""Shared pytest fixtures for CertiFlow test suite."""
+
+import pytest
+
+from backend.schemas import ExtractedCertificateFields
+
+
+@pytest.fixture(autouse=True)
+def _bypass_upload_content_validation_for_unrelated_tests(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Allow dummy PDF/PNG fixtures in non-validation test modules without weakening production validation."""
+    if request.path.name == "test_certificate_upload_validation.py":
+        return
+
+    def _fake_validate(content: bytes, extension: str):
+        return (
+            "Certificate of Participation awarded to Test User",
+            ExtractedCertificateFields(),
+        )
+
+    monkeypatch.setattr(
+        "backend.services.certificate_service.validate_certificate_content",
+        _fake_validate,
+    )
