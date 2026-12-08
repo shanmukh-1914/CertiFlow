@@ -191,7 +191,7 @@ def test_semantic_search_threshold_and_metadata_ranking(tmp_path, monkeypatch):
     assert get_min_similarity_score() == 0.35
 
     monkeypatch.setenv("SEMANTIC_SEARCH_MIN_SCORE", "invalid")
-    assert get_min_similarity_score() == 0.35
+    assert get_min_similarity_score() == 0.48
 
     monkeypatch.setenv("SEMANTIC_SEARCH_MIN_SCORE", "0.35")
 

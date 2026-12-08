@@ -3,6 +3,13 @@
 import pytest
 
 from backend.schemas import ExtractedCertificateFields
+from backend.services.rate_limit_service import reset_rate_limits
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits_between_tests() -> None:
+    """Reset in-memory rate-limit buckets between tests so tests remain isolated."""
+    reset_rate_limits()
 
 
 @pytest.fixture(autouse=True)

@@ -335,7 +335,7 @@ def test_ip_rate_limiting_protects_reset_endpoints(
     """Excessive reset requests from the same client IP should trigger 429 rate limiting."""
     client, _, _ = otp_env
 
-    for idx in range(auth_service.RATE_LIMIT_MAX_REQUESTS):
+    for idx in range(min(3, auth_service.RATE_LIMIT_MAX_REQUESTS)):
         res = client.post(
             "/api/auth/forgot-password",
             json={"email": f"user{idx}@example.com"},

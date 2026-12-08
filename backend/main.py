@@ -71,6 +71,11 @@ def resolve_cors_origins() -> list[str]:
 
 def create_application() -> FastAPI:
     """Create and configure the FastAPI application instance."""
+    import backend.models  # noqa: F401
+    from backend.database import Base, engine
+
+    Base.metadata.create_all(bind=engine)
+
     application = FastAPI(
         title=APP_TITLE,
         description=APP_DESCRIPTION,
