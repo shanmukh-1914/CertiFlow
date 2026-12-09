@@ -2972,3 +2972,22 @@ table td {
   background: rgba(245, 200, 76, 0.16);
   color: #F5C84C;
 }
+
+/* Fix: certificate title squeezed to one letter per line */
+.verified-card-header {
+  flex-wrap: wrap;
+}
+.verified-card-title-row {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.verified-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.verified-card-badges {
+  flex-shrink: 1;
+  min-width: 0;
+}
