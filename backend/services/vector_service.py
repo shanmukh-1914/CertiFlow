@@ -37,6 +37,12 @@ class VectorDatabaseError(VectorServiceError):
     """Raised when ChromaDB initialization, indexing, querying, or deletion fails."""
 
 
+def is_vector_indexing_enabled() -> bool:
+    """Return True unless VECTOR_INDEXING_ENABLED is explicitly disabled."""
+    raw = os.getenv("VECTOR_INDEXING_ENABLED", "true").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
 def _get_chroma_persist_dir(persist_directory: str | Path | None = None) -> Path:
     """Resolve and ensure the ChromaDB persistence directory exists."""
     raw = (
@@ -145,6 +151,8 @@ def upsert_certificate_embedding(
     persist_directory: str | Path | None = None,
 ) -> None:
     """Create or update a certificate's vector embedding and metadata in ChromaDB."""
+    if not is_vector_indexing_enabled():
+        return
     document = build_certificate_document(certificate, extracted_text=extracted_text)
     embedding = _generate_embedding(document, embed_fn=embed_fn)
     collection = _get_certificates_collection(persist_directory)
@@ -174,6 +182,8 @@ def delete_certificate_embedding(
     persist_directory: str | Path | None = None,
 ) -> None:
     """Remove a certificate's vector entry from ChromaDB if present."""
+    if not is_vector_indexing_enabled():
+        return
     collection = _get_certificates_collection(persist_directory)
     try:
         collection.delete(ids=[str(certificate_id)])
@@ -232,6 +242,8 @@ def search_user_certificates(
     persist_directory: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Semantically search verified certificates owned by user_id."""
+    if not is_vector_indexing_enabled():
+        return []
     cleaned_query = (query or "").strip()
     if not cleaned_query or limit <= 0:
         return []

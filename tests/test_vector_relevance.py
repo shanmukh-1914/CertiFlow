@@ -75,3 +75,29 @@ def test_search_returns_empty_list_when_all_results_below_threshold():
         )
 
     assert results == []
+
+
+def test_vector_indexing_enabled_flag_defaults_true_and_skips_when_false(monkeypatch):
+    from backend.services.vector_service import (
+        delete_certificate_embedding,
+        is_vector_indexing_enabled,
+        upsert_certificate_embedding,
+    )
+
+    monkeypatch.delenv("VECTOR_INDEXING_ENABLED", raising=False)
+    assert is_vector_indexing_enabled() is True
+
+    monkeypatch.setenv("VECTOR_INDEXING_ENABLED", "false")
+    assert is_vector_indexing_enabled() is False
+
+    with (
+        patch("backend.services.vector_service._get_certificates_collection") as mock_col,
+        patch("backend.services.vector_service._generate_embedding") as mock_embed,
+    ):
+        upsert_certificate_embedding(MagicMock(id=1, user_id=1))
+        delete_certificate_embedding(1)
+        results = search_user_certificates(user_id=1, query="Python")
+
+    mock_col.assert_not_called()
+    mock_embed.assert_not_called()
+    assert results == []
