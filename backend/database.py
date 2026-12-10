@@ -11,7 +11,19 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 load_dotenv()
 
 DEFAULT_DATABASE_URL = "sqlite:///./certiflow.db"
-DATABASE_URL = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+RAW_DATABASE_URL = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL).strip() or DEFAULT_DATABASE_URL
+
+
+def normalize_database_url(database_url: str) -> str:
+    """Normalize postgres:// or postgresql:// URLs for SQLAlchemy psycopg2 driver."""
+    if database_url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + database_url[len("postgres://") :]
+    if database_url.startswith("postgresql://") and "+psycopg" not in database_url:
+        return "postgresql+psycopg2://" + database_url[len("postgresql://") :]
+    return database_url
+
+
+DATABASE_URL = normalize_database_url(RAW_DATABASE_URL)
 SQL_ECHO = os.getenv("SQL_ECHO", "false").lower() in {"1", "true", "yes"}
 
 
@@ -28,18 +40,24 @@ def _enable_sqlite_foreign_keys(dbapi_connection: Any, _connection_record: Any) 
 
 def create_db_engine(database_url: str = DATABASE_URL, echo: bool = SQL_ECHO) -> Engine:
     """Create a configured SQLAlchemy engine for the target database URL."""
+    normalized_url = normalize_database_url(database_url)
     connect_args: dict[str, Any] = {}
-    if database_url.startswith("sqlite"):
+    engine_kwargs: dict[str, Any] = {
+        "echo": echo,
+        "future": True,
+    }
+    if normalized_url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+    else:
+        engine_kwargs["pool_pre_ping"] = True
 
     db_engine = create_engine(
-        database_url,
+        normalized_url,
         connect_args=connect_args,
-        echo=echo,
-        future=True,
+        **engine_kwargs,
     )
 
-    if database_url.startswith("sqlite"):
+    if normalized_url.startswith("sqlite"):
         event.listen(db_engine, "connect", _enable_sqlite_foreign_keys)
 
     return db_engine

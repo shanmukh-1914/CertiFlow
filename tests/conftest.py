@@ -1,5 +1,11 @@
 """Shared pytest fixtures for CertiFlow test suite."""
 
+import os
+import tempfile
+
+# Force isolated SQLite during pytest collection before backend.database/backend.main are imported.
+os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(tempfile.gettempdir(), 'certiflow_pytest.db')}"
+
 import pytest
 
 from backend.schemas import ExtractedCertificateFields

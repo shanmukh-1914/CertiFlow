@@ -49,3 +49,5 @@ vector_db/
 .DS_Store
 Thumbs.db
 
+.neon
+node_modules/
