@@ -136,7 +136,7 @@ def test_vector_error_rolls_back_sqlite_on_review_and_delete(
     lifecycle_env: tuple[TestClient, sessionmaker[Session], list[tuple[str, int]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """If ChromaDB fails during review or delete, SQLite rolls back and returns 503."""
+    """If ChromaDB fails during review, SQLite still commits; delete still rolls back and returns 503."""
     client, session_factory, _ = lifecycle_env
     token, cert_id = _create_user_and_upload(client)
     headers = {"Authorization": f"Bearer {token}"}
@@ -156,13 +156,31 @@ def test_vector_error_rolls_back_sqlite_on_review_and_delete(
             "verification_status": "verified",
         },
     )
-    assert review_res.status_code == 503
+    assert review_res.status_code == 200
+    assert review_res.json()["verification_status"] == "verified"
 
     with session_factory() as db:
         cert = db.get(Certificate, cert_id)
         assert cert is not None
-        assert cert.verification_status == "pending"
-        assert cert.certificate_title == "cert.pdf"
+        assert cert.verification_status == "verified"
+        assert cert.certificate_title == "Updated Title"
+
+    reject_res = client.put(
+        f"/api/certificates/{cert_id}/review",
+        headers=headers,
+        json={
+            "person_name": "Ada Lovelace",
+            "certificate_title": "Updated Title",
+            "verification_status": "rejected",
+        },
+    )
+    assert reject_res.status_code == 200
+    assert reject_res.json()["verification_status"] == "rejected"
+
+    with session_factory() as db:
+        cert = db.get(Certificate, cert_id)
+        assert cert is not None
+        assert cert.verification_status == "rejected"
 
     del_res = client.delete(f"/api/certificates/{cert_id}", headers=headers)
     assert del_res.status_code == 503

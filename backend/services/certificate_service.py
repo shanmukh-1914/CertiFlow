@@ -1,6 +1,7 @@
 """Certificate upload validation, secure file storage, and SQLite CRUD operations."""
 
 import asyncio
+import logging
 import os
 import re
 import uuid
@@ -25,6 +26,8 @@ from backend.services.vector_service import (
 )
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_FILE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
 READ_CHUNK_SIZE_BYTES = 64 * 1024  # 64 KB
@@ -340,25 +343,25 @@ def review_owned_certificate(
         certificate.additional_details = review_data.additional_details
         certificate.verification_status = review_data.verification_status
 
-        db.flush()
-
-        if certificate.verification_status == "verified":
-            upsert_certificate_embedding(certificate)
-        else:
-            delete_certificate_embedding(certificate.id)
-
         db.commit()
-    except VectorServiceError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Vector search index is temporarily unavailable. Certificate review was not saved.",
-        ) from exc
+        db.refresh(certificate)
     except Exception:
         db.rollback()
         raise
 
-    db.refresh(certificate)
+    try:
+        if certificate.verification_status == "verified":
+            upsert_certificate_embedding(certificate)
+        else:
+            delete_certificate_embedding(certificate.id)
+    except VectorServiceError as exc:
+        logger.warning(
+            "Vector indexing failed for certificate_id=%s status=%s: %s",
+            certificate.id,
+            certificate.verification_status,
+            exc,
+        )
+
     return certificate
 
 
