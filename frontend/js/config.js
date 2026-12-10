@@ -12,7 +12,7 @@
         ? window.location.origin
         : isLocalHost
           ? "http://127.0.0.1:8000"
-          : "https://certiflow-production.up.railway.app";
+          : "https://certiflow-api-kknw.onrender.com";
 
   window.CertiFlowConfig = {
     API_BASE_URL: (window.CERTIFLOW_API_BASE || defaultApiBase).replace(/\/+$/, ""),
