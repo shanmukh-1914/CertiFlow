@@ -8,7 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from backend.routes.auth import router as auth_router
-from backend.routes.certificates import router as certificates_router
+from backend.routes.certificates import (
+    authenticity_router,
+    router as certificates_router,
+)
 
 load_dotenv()
 
@@ -31,6 +34,10 @@ OPENAPI_TAGS = [
     {
         "name": "Certificates",
         "description": "Protected certificate file upload, listing, and deletion endpoints.",
+    },
+    {
+        "name": "Authenticity",
+        "description": "Issuer-backed certificate authenticity checks and supported issuer help.",
     },
 ]
 
@@ -123,6 +130,7 @@ def create_application() -> FastAPI:
 
     application.include_router(auth_router)
     application.include_router(certificates_router)
+    application.include_router(authenticity_router)
 
     return application
 

@@ -34,15 +34,16 @@ def rate_limit(
     bucket_name: str,
     max_requests: int,
     window_seconds: int,
+    identity: str | None = None,
 ) -> Callable[[Request], None]:
-    """Return a FastAPI dependency enforcing max_requests per window_seconds per client IP."""
+    """Return a dependency enforcing limits per client IP or explicit identity."""
 
     def _dependency(request: Request) -> None:
         if os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() == "false":
             return
 
-        client_ip = _get_client_ip(request)
-        key = (bucket_name, client_ip)
+        client_key = identity or _get_client_ip(request)
+        key = (bucket_name, client_key)
         now = time.monotonic()
         cutoff = now - window_seconds
 

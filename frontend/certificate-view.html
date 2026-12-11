@@ -101,6 +101,10 @@
               </h2>
               <p class="panel-subtitle" style="margin: 0;">
                 Status: <span id="cert-view-status-badge" class="badge badge-pending">pending</span>
+                <span class="authenticity-status-label">Authenticity:</span>
+                <span id="cert-view-authenticity-badge" class="badge authenticity-badge badge-authenticity-pending">
+                  <span class="authenticity-spinner" aria-hidden="true"></span>Checking…
+                </span>
               </p>
             </div>
             <div class="export-actions">
@@ -135,6 +139,75 @@
             </article>
           </div>
 
+          <article class="card panel-card authenticity-panel" aria-labelledby="authenticity-panel-title">
+            <div class="authenticity-panel-header">
+              <div>
+                <h3 id="authenticity-panel-title">Certificate Authenticity</h3>
+                <p class="panel-subtitle">Issuer-backed verification and supporting evidence.</p>
+              </div>
+              <span id="authenticity-panel-badge" class="badge authenticity-badge badge-authenticity-pending">
+                <span class="authenticity-spinner" aria-hidden="true"></span>Checking…
+              </span>
+            </div>
+            <div id="authenticity-panel-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+            <p id="authenticity-summary" class="authenticity-summary">No authenticity check has been completed.</p>
+            <div class="authenticity-meta-grid">
+              <div><span class="authenticity-meta-label">Confidence</span><strong id="authenticity-confidence">—</strong></div>
+              <div><span class="authenticity-meta-label">Method</span><strong id="authenticity-method">—</strong></div>
+              <div><span class="authenticity-meta-label">Issuer</span><strong id="authenticity-issuer">—</strong></div>
+              <div><span class="authenticity-meta-label">Checked</span><strong id="authenticity-checked-at">—</strong></div>
+            </div>
+            <a id="authenticity-verification-link" class="authenticity-official-link hidden"
+              target="_blank" rel="noopener noreferrer">Open official verification page</a>
+
+            <section class="authenticity-section" aria-labelledby="authenticity-comparison-title">
+              <h4 id="authenticity-comparison-title">Field comparison</h4>
+              <div class="authenticity-table-scroll" role="region" aria-label="Certificate and issuer field comparison" tabindex="0">
+                <table class="authenticity-comparison-table">
+                  <thead>
+                    <tr><th>Field</th><th>On certificate</th><th>Issuer record</th><th>Result</th></tr>
+                  </thead>
+                  <tbody id="authenticity-comparison-body">
+                    <tr><td colspan="4">No issuer comparison is available yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="authenticity-section" aria-labelledby="authenticity-signals-title">
+              <h4 id="authenticity-signals-title">Evidence signals</h4>
+              <div id="authenticity-signals" class="authenticity-signals">
+                <p class="authenticity-empty">No signals recorded.</p>
+              </div>
+            </section>
+
+            <form id="authenticity-verify-form" class="authenticity-verify-form">
+              <h4>Verify or re-verify</h4>
+              <div class="authenticity-form-grid">
+                <div class="form-group">
+                  <label class="form-label" for="authenticity-credential-id">Credential ID</label>
+                  <input id="authenticity-credential-id" name="credential_id" class="form-control" maxlength="255">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="authenticity-verification-url">Verification URL</label>
+                  <input id="authenticity-verification-url" name="verification_url" class="form-control"
+                    type="url" inputmode="url" placeholder="https://issuer.example/verify/..." maxlength="1000">
+                </div>
+              </div>
+              <button id="authenticity-verify-btn" type="submit" class="btn btn-primary btn-sm">Re-verify</button>
+            </form>
+
+            <details id="authenticity-history" class="authenticity-history">
+              <summary>Verification history</summary>
+              <div id="authenticity-history-content" class="authenticity-history-content">
+                <p class="authenticity-empty">Expand to load verification history.</p>
+              </div>
+            </details>
+            <p class="authenticity-disclaimer">
+              Authentic means the issuer's own record matches. Unverifiable does not mean fake.
+            </p>
+          </article>
+
           <article class="card panel-card">
             <div class="cert-list-header">
               <div>
@@ -161,6 +234,7 @@
 
   <script src="js/config.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/authenticity-ui.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/certificate-view.js"></script>
   <script src="js/space-background.js"></script>

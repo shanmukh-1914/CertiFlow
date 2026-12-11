@@ -221,6 +221,33 @@
         body: data,
       });
     },
+    verifyAuthenticity(token, certificateId, values = {}) {
+      return apiRequest(`/api/certificates/${certificateId}/authenticity/verify`, {
+        method: "POST",
+        token,
+        body: {
+          credential_id: values.credential_id || null,
+          verification_url: values.verification_url || null,
+        },
+      });
+    },
+    getAuthenticity(token, certificateId) {
+      return apiRequest(`/api/certificates/${certificateId}/authenticity`, {
+        method: "GET",
+        token,
+      });
+    },
+    getAuthenticityHistory(token, certificateId) {
+      return apiRequest(`/api/certificates/${certificateId}/authenticity/history`, {
+        method: "GET",
+        token,
+      });
+    },
+    getSupportedIssuers() {
+      return apiRequest("/api/authenticity/issuers", {
+        method: "GET",
+      });
+    },
     renameCertificate(token, certificateId, customDisplayName) {
       return apiRequest(`/api/certificates/${certificateId}/rename`, {
         method: "PATCH",

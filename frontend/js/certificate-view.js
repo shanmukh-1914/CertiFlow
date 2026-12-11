@@ -14,9 +14,26 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const certViewTitle = document.getElementById("cert-view-title");
   const certViewStatusBadge = document.getElementById("cert-view-status-badge");
+  const certViewAuthenticityBadge = document.getElementById("cert-view-authenticity-badge");
   const certViewDownloadDetailsBtn = document.getElementById("cert-view-download-details-btn");
   const certViewAlert = document.getElementById("cert-view-alert");
   const certViewBackBtn = document.getElementById("cert-view-back-btn");
+  const authenticityPanelBadge = document.getElementById("authenticity-panel-badge");
+  const authenticityPanelAlert = document.getElementById("authenticity-panel-alert");
+  const authenticitySummary = document.getElementById("authenticity-summary");
+  const authenticityConfidence = document.getElementById("authenticity-confidence");
+  const authenticityMethod = document.getElementById("authenticity-method");
+  const authenticityIssuer = document.getElementById("authenticity-issuer");
+  const authenticityCheckedAt = document.getElementById("authenticity-checked-at");
+  const authenticityVerificationLink = document.getElementById("authenticity-verification-link");
+  const authenticityComparisonBody = document.getElementById("authenticity-comparison-body");
+  const authenticitySignals = document.getElementById("authenticity-signals");
+  const authenticityVerifyForm = document.getElementById("authenticity-verify-form");
+  const authenticityCredentialInput = document.getElementById("authenticity-credential-id");
+  const authenticityUrlInput = document.getElementById("authenticity-verification-url");
+  const authenticityVerifyButton = document.getElementById("authenticity-verify-btn");
+  const authenticityHistory = document.getElementById("authenticity-history");
+  const authenticityHistoryContent = document.getElementById("authenticity-history-content");
 
   const ALLOWED_SOURCES = {
     pending: { url: "pending-certificates.html", label: "Back to Pending Certificates" },
@@ -43,6 +60,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   let activeCert = null;
   let activeDocUrl = null;
   let isDownloading = false;
+  let authenticityHistoryLoaded = false;
 
   function setAlert(el, type, message) {
     if (!el) {
@@ -55,6 +73,284 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     el.textContent = message;
     el.className = `alert alert-${type}`;
+  }
+
+  function setAuthenticityBadges(verdict) {
+    window.CertiFlowAuthenticityUI.setAuthenticityBadge(certViewAuthenticityBadge, verdict);
+    window.CertiFlowAuthenticityUI.setAuthenticityBadge(authenticityPanelBadge, verdict);
+  }
+
+  function displayValue(value) {
+    if (value === null || value === undefined || value === "") {
+      return "—";
+    }
+    if (typeof value === "object") {
+      try {
+        return JSON.stringify(value);
+      } catch (_error) {
+        return "—";
+      }
+    }
+    return String(value);
+  }
+
+  function renderAuthenticityComparison(comparison) {
+    authenticityComparisonBody.textContent = "";
+    const entries = comparison && typeof comparison === "object"
+      ? Object.entries(comparison)
+      : [];
+    if (entries.length === 0) {
+      const emptyRow = document.createElement("tr");
+      const emptyCell = document.createElement("td");
+      emptyCell.colSpan = 4;
+      emptyCell.textContent = "No issuer comparison is available yet.";
+      emptyRow.appendChild(emptyCell);
+      authenticityComparisonBody.appendChild(emptyRow);
+      return;
+    }
+
+    entries.forEach(([field, item]) => {
+      const row = document.createElement("tr");
+      const nameCell = document.createElement("th");
+      nameCell.scope = "row";
+      nameCell.textContent = formatDetailLabel(field);
+      row.appendChild(nameCell);
+
+      ["certificate_value", "issuer_value"].forEach((key) => {
+        const cell = document.createElement("td");
+        cell.textContent = displayValue(item && item[key]);
+        row.appendChild(cell);
+      });
+
+      const resultCell = document.createElement("td");
+      const level = String((item && (item.match_level || item.level)) || "missing").toLowerCase();
+      const result = document.createElement("span");
+      result.className = `authenticity-match authenticity-match-${level.replace(/[^a-z_]/g, "")}`;
+      result.textContent = formatDetailLabel(level);
+      resultCell.appendChild(result);
+      row.appendChild(resultCell);
+      authenticityComparisonBody.appendChild(row);
+    });
+  }
+
+  function renderAuthenticitySignals(signals) {
+    authenticitySignals.textContent = "";
+    const safeSignals = Array.isArray(signals) ? signals : [];
+    const groups = [
+      { severity: "critical", icon: "🚨", label: "Critical" },
+      { severity: "warning", icon: "⚠️", label: "Warnings" },
+      { severity: "info", icon: "ℹ️", label: "Information" },
+    ];
+    let renderedCount = 0;
+
+    groups.forEach((group) => {
+      const matching = safeSignals.filter(
+        (signal) => String(signal && signal.severity).toLowerCase() === group.severity
+      );
+      if (matching.length === 0) {
+        return;
+      }
+      const section = document.createElement("section");
+      section.className = `authenticity-signal-group authenticity-signal-${group.severity}`;
+      const heading = document.createElement("h5");
+      heading.textContent = `${group.icon} ${group.label}`;
+      section.appendChild(heading);
+      const list = document.createElement("ul");
+      matching.forEach((signal) => {
+        const item = document.createElement("li");
+        item.textContent = displayValue(signal && signal.message);
+        list.appendChild(item);
+      });
+      section.appendChild(list);
+      authenticitySignals.appendChild(section);
+      renderedCount += matching.length;
+    });
+
+    if (renderedCount === 0) {
+      const empty = document.createElement("p");
+      empty.className = "authenticity-empty";
+      empty.textContent = "No signals recorded.";
+      authenticitySignals.appendChild(empty);
+    }
+  }
+
+  function renderAuthenticityCheck(check) {
+    const displayedVerdict = ["queued", "running"].includes(check.status)
+      ? check.status
+      : check.verdict || check.status;
+    setAuthenticityBadges(displayedVerdict);
+    authenticitySummary.textContent = check.summary || "No summary is available.";
+
+    const confidence = Number(check.confidence);
+    authenticityConfidence.textContent = Number.isFinite(confidence)
+      ? `${Math.round(confidence * 100)}%`
+      : "—";
+    authenticityMethod.textContent = check.method
+      ? String(check.method).replace(/_/g, " ")
+      : "—";
+    const record = check.issuer_record && typeof check.issuer_record === "object"
+      ? check.issuer_record
+      : {};
+    authenticityIssuer.textContent =
+      displayValue(record.issuer_org || check.issuer_key || "—");
+
+    if (check.checked_at) {
+      const parsedDate = new Date(check.checked_at);
+      authenticityCheckedAt.textContent = Number.isNaN(parsedDate.getTime())
+        ? displayValue(check.checked_at)
+        : parsedDate.toLocaleString();
+    } else {
+      authenticityCheckedAt.textContent = "—";
+    }
+
+    const verificationUrl = check.verification_url;
+    if (window.CertiFlowAuthenticityUI.isAllowedVerificationUrl(verificationUrl)) {
+      authenticityVerificationLink.href = new URL(verificationUrl).toString();
+      authenticityVerificationLink.classList.remove("hidden");
+    } else {
+      authenticityVerificationLink.removeAttribute("href");
+      authenticityVerificationLink.classList.add("hidden");
+    }
+
+    renderAuthenticityComparison(check.field_comparison);
+    renderAuthenticitySignals(check.signals);
+    if (check.status === "failed" && check.error) {
+      setAlert(authenticityPanelAlert, "error", check.error);
+    } else {
+      setAlert(authenticityPanelAlert, "", "");
+    }
+  }
+
+  function sleep(milliseconds) {
+    return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+  }
+
+  async function pollAuthenticity(check) {
+    let current = check;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (!current || !["queued", "running"].includes(current.status)) {
+        return current;
+      }
+      await sleep(3000);
+      try {
+        current = await window.CertiFlowAPI.getAuthenticity(token, activeCert.id);
+        renderAuthenticityCheck(current);
+      } catch (error) {
+        if (handleUnauthorized(error)) {
+          return null;
+        }
+        setAlert(authenticityPanelAlert, "error", error.message || "Unable to refresh authenticity status.");
+        return null;
+      }
+    }
+    if (current && ["queued", "running"].includes(current.status)) {
+      setAlert(authenticityPanelAlert, "info", "Still checking — refresh later.");
+    }
+    return current;
+  }
+
+  async function loadAuthenticity() {
+    try {
+      const check = await window.CertiFlowAPI.getAuthenticity(token, activeCert.id);
+      renderAuthenticityCheck(check);
+      if (check.status === "queued" || check.status === "running") {
+        await pollAuthenticity(check);
+      }
+    } catch (error) {
+      if (handleUnauthorized(error)) {
+        return;
+      }
+      if (error.status === 404) {
+        setAuthenticityBadges(activeCert.authenticity_verdict || "not_checked");
+        authenticitySummary.textContent = "No authenticity check has been completed.";
+        renderAuthenticityComparison(null);
+        renderAuthenticitySignals([]);
+        return;
+      }
+      setAlert(authenticityPanelAlert, "error", error.message || "Unable to load authenticity details.");
+    }
+  }
+
+  if (authenticityVerifyForm) {
+    authenticityVerifyForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const credentialId = authenticityCredentialInput.value.trim();
+      const verificationUrl = authenticityUrlInput.value.trim();
+
+      if (verificationUrl) {
+        try {
+          if (new URL(verificationUrl).protocol !== "https:") {
+            throw new Error("Verification URL must use HTTPS.");
+          }
+        } catch (_error) {
+          setAlert(authenticityPanelAlert, "error", "Enter a valid HTTPS verification URL.");
+          authenticityUrlInput.focus();
+          return;
+        }
+      }
+
+      authenticityVerifyButton.disabled = true;
+      authenticityVerifyButton.textContent = "Queueing…";
+      setAlert(authenticityPanelAlert, "", "");
+      try {
+        const queued = await window.CertiFlowAPI.verifyAuthenticity(token, activeCert.id, {
+          credential_id: credentialId || null,
+          verification_url: verificationUrl || null,
+        });
+        authenticityHistoryLoaded = false;
+        renderAuthenticityCheck(queued);
+        await pollAuthenticity(queued);
+      } catch (error) {
+        if (handleUnauthorized(error)) {
+          return;
+        }
+        setAlert(authenticityPanelAlert, "error", error.message || "Unable to queue authenticity verification.");
+      } finally {
+        authenticityVerifyButton.disabled = false;
+        authenticityVerifyButton.textContent = "Re-verify";
+      }
+    });
+  }
+
+  if (authenticityHistory) {
+    authenticityHistory.addEventListener("toggle", async () => {
+      if (!authenticityHistory.open || authenticityHistoryLoaded) {
+        return;
+      }
+      authenticityHistoryContent.textContent = "Loading history…";
+      try {
+        const history = await window.CertiFlowAPI.getAuthenticityHistory(token, activeCert.id);
+        authenticityHistoryContent.textContent = "";
+        authenticityHistoryLoaded = true;
+        if (!Array.isArray(history) || history.length === 0) {
+          const empty = document.createElement("p");
+          empty.className = "authenticity-empty";
+          empty.textContent = "No previous checks are recorded.";
+          authenticityHistoryContent.appendChild(empty);
+          return;
+        }
+        history.forEach((check) => {
+          const item = document.createElement("article");
+          item.className = "authenticity-history-item";
+          const header = document.createElement("div");
+          header.className = "authenticity-history-item-header";
+          header.appendChild(window.CertiFlowAuthenticityUI.createAuthenticityBadge(check.verdict));
+          const checked = document.createElement("time");
+          checked.textContent = displayValue(check.checked_at);
+          header.appendChild(checked);
+          const summary = document.createElement("p");
+          summary.textContent = displayValue(check.summary);
+          item.appendChild(header);
+          item.appendChild(summary);
+          authenticityHistoryContent.appendChild(item);
+        });
+      } catch (error) {
+        if (handleUnauthorized(error)) {
+          return;
+        }
+        authenticityHistoryContent.textContent = error.message || "Unable to load verification history.";
+      }
+    });
   }
 
   function handleUnauthorized(error) {
@@ -449,6 +745,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     const statusText = cert.verification_status || "pending";
     certViewStatusBadge.className = statusBadgeClass(statusText);
     certViewStatusBadge.textContent = statusText;
+    setAuthenticityBadges(cert.authenticity_verdict || "not_checked");
+    authenticityCredentialInput.value = cert.credential_id || "";
+    authenticityUrlInput.value = cert.verification_url || "";
     if (certViewDownloadDetailsBtn) {
       certViewDownloadDetailsBtn.classList.remove("hidden");
     }
@@ -478,6 +777,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     certViewLoading.classList.add("hidden");
     certViewContent.classList.remove("hidden");
+    void loadAuthenticity();
 
     docLoading.classList.remove("hidden");
     try {

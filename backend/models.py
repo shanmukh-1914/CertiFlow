@@ -3,7 +3,17 @@
 from datetime import date, datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.database import Base
@@ -73,6 +83,14 @@ class Certificate(Base):
     category: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     additional_details: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     file_path: Mapped[str] = mapped_column(String(500), nullable=False)
+    credential_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    verification_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    authenticity_verdict: Mapped[str | None] = mapped_column(
+        String(30),
+        default="not_checked",
+        server_default="not_checked",
+        nullable=True,
+    )
     verification_status: Mapped[str] = mapped_column(
         String(50),
         default="pending",
@@ -95,12 +113,75 @@ class Certificate(Base):
         "User",
         back_populates="certificates",
     )
+    authenticity_checks: Mapped[list["CertificateAuthenticityCheck"]] = relationship(
+        "CertificateAuthenticityCheck",
+        back_populates="certificate",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by=lambda: (
+            CertificateAuthenticityCheck.checked_at.desc(),
+            CertificateAuthenticityCheck.id.desc(),
+        ),
+    )
 
     def __repr__(self) -> str:
         return (
             f"<Certificate(id={self.id!r}, user_id={self.user_id!r}, "
             f"title={self.certificate_title!r})>"
         )
+
+
+class CertificateAuthenticityCheck(Base):
+    """Persisted evidence and verdict from one certificate authenticity check."""
+
+    __tablename__ = "certificate_authenticity_checks"
+    __table_args__ = (
+        CheckConstraint(
+            "verdict IN ('authentic', 'mismatch', 'likely_fake', 'suspicious', 'unverifiable', 'error')",
+            name="ck_certificate_authenticity_checks_verdict",
+        ),
+        CheckConstraint(
+            "confidence >= 0.0 AND confidence <= 1.0",
+            name="ck_certificate_authenticity_checks_confidence",
+        ),
+        CheckConstraint(
+            "method IN ('issuer_page', 'issuer_api', 'pdf_signature', 'forensics_only', 'none')",
+            name="ck_certificate_authenticity_checks_method",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'failed')",
+            name="ck_certificate_authenticity_checks_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    certificate_id: Mapped[int] = mapped_column(
+        ForeignKey("certificates.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    verdict: Mapped[str] = mapped_column(String(30), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    method: Mapped[str] = mapped_column(String(50), nullable=False)
+    issuer_key: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    credential_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    verification_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    issuer_record: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    field_comparison: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    signals: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+
+    certificate: Mapped["Certificate"] = relationship(
+        "Certificate",
+        back_populates="authenticity_checks",
+    )
 
 
 class Category(Base):

@@ -3,7 +3,15 @@
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    HttpUrl,
+    field_validator,
+    model_validator,
+)
 
 ALLOWED_CERTIFICATE_CATEGORIES = (
     "FDP",
@@ -31,6 +39,15 @@ CertificateCategory = Literal[
     "Achievement",
     "Participation",
     "Other",
+]
+
+AuthenticityVerdict = Literal[
+    "authentic",
+    "mismatch",
+    "likely_fake",
+    "suspicious",
+    "unverifiable",
+    "error",
 ]
 
 _COMMON_CERTIFICATE_KEYS = {
@@ -274,10 +291,81 @@ class CertificateResponse(BaseModel):
         default=None,
         description="Certificate-specific extracted details.",
     )
+    credential_id: str | None = Field(default=None, description="Issuer credential identifier.")
+    verification_url: str | None = Field(default=None, description="Official issuer verification URL.")
+    authenticity_verdict: str | None = Field(
+        default="not_checked",
+        description="Latest issuer-backed authenticity result, separate from user review status.",
+    )
     verification_status: str = Field(..., description="Current verification state.")
     extraction_status: str = Field(default="queued", description="Background extraction state.")
     extraction_error: str | None = Field(default=None, description="Last extraction error, if any.")
     created_at: datetime = Field(..., description="UTC timestamp when uploaded.")
+
+
+class AuthenticitySignal(BaseModel):
+    """Human-readable signal collected during an authenticity check."""
+
+    code: str = Field(..., description="Stable identifier for the signal.")
+    severity: Literal["info", "warning", "critical"] = Field(
+        ...,
+        description="Signal severity.",
+    )
+    message: str = Field(..., description="Explanation of the signal.")
+
+
+class FieldComparison(BaseModel):
+    """Comparison between a certificate field and the corresponding issuer value."""
+
+    certificate_value: Any | None = Field(default=None, description="Value on the certificate.")
+    issuer_value: Any | None = Field(default=None, description="Value in the issuer record.")
+    match_level: str = Field(..., description="Exact, normalized, partial, missing, or mismatch.")
+    score: float = Field(..., ge=0.0, le=1.0, description="Deterministic field comparison score.")
+
+
+class CertificateAuthenticityResponse(BaseModel):
+    """Persisted authenticity check and its supporting evidence."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    certificate_id: int
+    verdict: AuthenticityVerdict
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    method: Literal["issuer_page", "issuer_api", "pdf_signature", "forensics_only", "none"]
+    issuer_key: str | None = None
+    credential_id: str | None = None
+    verification_url: str | None = None
+    issuer_record: dict[str, Any] | None = None
+    field_comparison: dict[str, FieldComparison] | None = None
+    signals: list[AuthenticitySignal] | None = None
+    summary: str
+    status: Literal["queued", "running", "completed", "failed"]
+    error: str | None = None
+    checked_at: datetime
+
+
+class AuthenticityIssuerResponse(BaseModel):
+    """Public issuer adapter information shown in verification help text."""
+
+    key: str
+    display_name: str
+    example_url: str | None = None
+
+
+class AuthenticityVerifyRequest(BaseModel):
+    """Optional issuer credential values supplied or overridden by the user."""
+
+    credential_id: str | None = Field(default=None, max_length=255)
+    verification_url: HttpUrl | None = Field(default=None, max_length=1000)
+
+    @field_validator("credential_id")
+    @classmethod
+    def strip_credential_id(cls, value: str | None) -> str | None:
+        """Strip surrounding whitespace and treat an empty identifier as omitted."""
+        if value is None:
+            return None
+        return value.strip() or None
 
 
 class RejectedUploadItem(BaseModel):

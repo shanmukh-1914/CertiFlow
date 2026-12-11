@@ -1,15 +1,20 @@
 """Certificate upload, listing, retrieval, and deletion API routes."""
 
+import logging
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.database import get_db
-from backend.models import User
+from backend.database import SessionLocal, get_db
+from backend.models import Certificate, CertificateAuthenticityCheck, User, utc_now
 from backend.services.rate_limit_service import rate_limit
 from backend.schemas import (
     CertificateAIExtractionResponse,
+    AuthenticityIssuerResponse,
+    AuthenticityVerifyRequest,
+    CertificateAuthenticityResponse,
     CertificateRenameRequest,
     CertificateResponse,
     CertificateReviewRequest,
@@ -60,8 +65,87 @@ from backend.services.ocr_service import (
     UnsupportedFileTypeError,
     extract_text_from_file,
 )
+from backend.services.authenticity.issuers.adapters import ISSUER_ADAPTERS
+from backend.services.authenticity.service import (
+    authenticity_enabled,
+    run_authenticity_check,
+)
 
 router = APIRouter(prefix="/api/certificates", tags=["Certificates"])
+authenticity_router = APIRouter(tags=["Authenticity"])
+logger = logging.getLogger(__name__)
+
+
+def _create_queued_authenticity_check(
+    db: Session,
+    certificate_id: int,
+) -> CertificateAuthenticityCheck:
+    check = CertificateAuthenticityCheck(
+        certificate_id=certificate_id,
+        verdict="unverifiable",
+        confidence=0.0,
+        method="none",
+        summary="Authenticity verification is queued.",
+        status="queued",
+        checked_at=utc_now(),
+    )
+    db.add(check)
+    db.commit()
+    db.refresh(check)
+    return check
+
+
+def _run_authenticity_check_background(
+    certificate_id: int,
+    check_id: int | None = None,
+    credential_id_override: str | None = None,
+    url_override: str | None = None,
+    ocr_text: str | None = None,
+) -> None:
+    """Run authenticity work in a separate session from request/extraction sessions."""
+    db = SessionLocal()
+    try:
+        if check_id is None:
+            if not authenticity_enabled():
+                return
+            certificate = db.get(Certificate, certificate_id)
+            if certificate is None:
+                logger.warning(
+                    "Automatic authenticity check skipped; certificate_id=%s was not found.",
+                    certificate_id,
+                )
+                return
+            check = _create_queued_authenticity_check(db, certificate_id)
+            check_id = check.id
+
+        run_authenticity_check(
+            db,
+            certificate_id,
+            credential_id_override,
+            url_override,
+            _check_id=check_id,
+            _ocr_text=ocr_text,
+        )
+    except Exception as exc:
+        logger.error(
+            "Authenticity background worker failed certificate_id=%s error_type=%s",
+            certificate_id,
+            exc.__class__.__name__,
+        )
+    finally:
+        db.close()
+
+
+def _authenticity_verify_rate_limit(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> None:
+    rate_limit(
+        "authenticity_verify",
+        max_requests=10,
+        window_seconds=60,
+        identity=f"user:{current_user.id}",
+    )(request)
 
 
 def _apply_extracted_fields_to_record(record, extracted) -> None:
@@ -110,7 +194,11 @@ def _extract_single_certificate(cert_id: int) -> None:
     db = SessionLocal()
     try:
         record = db.query(Certificate).filter(Certificate.id == cert_id).first()
-        if not record or record.extraction_status == "completed":
+        if not record:
+            return
+        if record.extraction_status == "completed":
+            db.close()
+            _run_authenticity_check_background(cert_id)
             return
         record.extraction_status = "processing"
         record.extraction_error = None
@@ -139,6 +227,8 @@ def _extract_single_certificate(cert_id: int) -> None:
             db_ms,
             total_ms,
         )
+        db.close()
+        _run_authenticity_check_background(cert_id, ocr_text=ocr_result.text)
     except Exception as exc:
         db.rollback()
         try:
@@ -558,6 +648,123 @@ def review_certificate(
         review_data=payload,
     )
     return to_certificate_response(updated)
+
+
+@router.post(
+    "/{certificate_id}/authenticity/verify",
+    response_model=CertificateAuthenticityResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(_authenticity_verify_rate_limit)],
+    summary="Queue certificate authenticity verification",
+    description=(
+        "Queues an issuer-backed check for an owned certificate. Optional credential values "
+        "override identifiers found in the uploaded document."
+    ),
+)
+def verify_certificate_authenticity(
+    certificate_id: int,
+    payload: AuthenticityVerifyRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CertificateAuthenticityResponse:
+    """Create a queued check and run issuer verification in a separate database session."""
+    if not authenticity_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Certificate authenticity verification is disabled.",
+        )
+
+    certificate = get_owned_certificate(db, current_user, certificate_id)
+    check = _create_queued_authenticity_check(db, certificate.id)
+    background_tasks.add_task(
+        _run_authenticity_check_background,
+        certificate.id,
+        check.id,
+        payload.credential_id,
+        str(payload.verification_url) if payload.verification_url else None,
+    )
+    return CertificateAuthenticityResponse.model_validate(check)
+
+
+@router.get(
+    "/{certificate_id}/authenticity",
+    response_model=CertificateAuthenticityResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get latest certificate authenticity check",
+    description="Returns the newest authenticity check for an owned certificate.",
+)
+def get_certificate_authenticity(
+    certificate_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CertificateAuthenticityResponse:
+    """Return the most recent authenticity check for a certificate owned by the caller."""
+    certificate = get_owned_certificate(db, current_user, certificate_id)
+    check = db.scalar(
+        select(CertificateAuthenticityCheck)
+        .where(CertificateAuthenticityCheck.certificate_id == certificate.id)
+        .order_by(
+            CertificateAuthenticityCheck.checked_at.desc(),
+            CertificateAuthenticityCheck.id.desc(),
+        )
+        .limit(1)
+    )
+    if check is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No authenticity check exists for this certificate.",
+        )
+    return CertificateAuthenticityResponse.model_validate(check)
+
+
+@router.get(
+    "/{certificate_id}/authenticity/history",
+    response_model=list[CertificateAuthenticityResponse],
+    status_code=status.HTTP_200_OK,
+    summary="List certificate authenticity history",
+    description="Returns all authenticity checks for an owned certificate, newest first.",
+)
+def get_certificate_authenticity_history(
+    certificate_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[CertificateAuthenticityResponse]:
+    """Return all persisted authenticity checks in newest-first order."""
+    certificate = get_owned_certificate(db, current_user, certificate_id)
+    checks = db.scalars(
+        select(CertificateAuthenticityCheck)
+        .where(CertificateAuthenticityCheck.certificate_id == certificate.id)
+        .order_by(
+            CertificateAuthenticityCheck.checked_at.desc(),
+            CertificateAuthenticityCheck.id.desc(),
+        )
+    ).all()
+    return [CertificateAuthenticityResponse.model_validate(check) for check in checks]
+
+
+@authenticity_router.get(
+    "/api/authenticity/issuers",
+    response_model=list[AuthenticityIssuerResponse],
+    status_code=status.HTTP_200_OK,
+    summary="List supported certificate issuers",
+    description="Lists issuer adapters currently supported by CertiFlow without contacting them.",
+)
+def get_supported_authenticity_issuers() -> list[AuthenticityIssuerResponse]:
+    """Return public help text for configured issuer adapters."""
+    issuers: list[AuthenticityIssuerResponse] = []
+    for adapter in ISSUER_ADAPTERS:
+        example_url = adapter.build_verification_url("EXAMPLE-CREDENTIAL-ID")
+        if example_url and not adapter.matches_url(example_url):
+            example_url = None
+        issuers.append(
+            AuthenticityIssuerResponse(
+                key=adapter.key,
+                display_name=adapter.display_name,
+                example_url=example_url,
+            )
+        )
+    return issuers
 
 
 @router.post(

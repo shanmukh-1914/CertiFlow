@@ -47,6 +47,34 @@ def _apply_safe_migrations(bind_engine: Engine) -> None:
                 connection.execute(
                     text("ALTER TABLE certificates ADD COLUMN custom_display_name VARCHAR(150)")
                 )
+        if "credential_id" not in cert_columns:
+            with bind_engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE certificates ADD COLUMN credential_id VARCHAR(255)")
+                )
+        if "verification_url" not in cert_columns:
+            with bind_engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE certificates ADD COLUMN verification_url VARCHAR(1000)")
+                )
+        if "authenticity_verdict" not in cert_columns:
+            with bind_engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "ALTER TABLE certificates "
+                        "ADD COLUMN authenticity_verdict VARCHAR(30) DEFAULT 'not_checked'"
+                    )
+                )
+
+        cert_indexes = {index["name"] for index in inspector.get_indexes("certificates")}
+        if "ix_certificates_credential_id" not in cert_indexes:
+            with bind_engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "CREATE INDEX ix_certificates_credential_id "
+                        "ON certificates (credential_id)"
+                    )
+                )
 
 
 def init_db(target_engine: Engine | None = None) -> None:

@@ -793,6 +793,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         statusBadge.className = "badge badge-verified";
         statusBadge.textContent = "verified";
         badges.appendChild(statusBadge);
+        badges.appendChild(
+          window.CertiFlowAuthenticityUI.createAuthenticityBadge(
+            cert.authenticity_verdict || "not_checked"
+          )
+        );
 
         header.appendChild(titleRow);
         header.appendChild(badges);
