@@ -1,5 +1,6 @@
 """Orchestrate issuer-backed authenticity checks and persist their evidence."""
 
+import json
 import logging
 import math
 import os
@@ -10,10 +11,15 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from bs4 import BeautifulSoup
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.models import Certificate, CertificateAuthenticityCheck, User, utc_now
+from backend.services.authenticity.browser_fetch import (
+    BrowserFetchResult,
+    fetch_browser_page,
+)
 from backend.services.authenticity.evidence_extractor import (
     CertificateEvidence,
     extract_evidence,
@@ -28,12 +34,14 @@ from backend.services.authenticity.issuers.base import (
     IssuerRecord,
     IssuerUnavailableError,
 )
+from backend.services.authenticity.issuers.adapters import CredlyAdapter
 from backend.services.authenticity.issuers.registry import (
     find_adapter,
     unmatched_issuer_signal,
 )
 from backend.services.authenticity.safe_fetch import (
     FetchTimeoutError,
+    FetchResult,
     SafeFetchError,
     safe_get,
 )
@@ -47,6 +55,8 @@ from backend.services.testing_fakes import testing_fake_enabled
 logger = logging.getLogger(__name__)
 TOTAL_TIMEOUT_SECONDS = 45.0
 MAX_FETCH_TIMEOUT_SECONDS = 10.0
+AWS_CLOUD_PRACTITIONER_TITLE = "AWS Certified Cloud Practitioner"
+AWS_ISSUER_PHRASE = "Amazon Web Services"
 _URL_PATTERN = re.compile(r"https?://[^\s<>'\"]+", re.IGNORECASE)
 _SENSITIVE_VALUE_PATTERN = re.compile(
     r"(?i)\b(api[_-]?key|token|secret|password)\b(\s*[:=]\s*)[^\s&]+"
@@ -200,6 +210,90 @@ def _credential_id_from_url(adapter: object | None, url: str | None) -> str | No
 
 def _field_comparison_json(comparison: dict[str, dict[str, Any]]) -> dict[str, Any]:
     return _json_safe(comparison)
+
+
+def _static_page_summary(text: str | None) -> tuple[str | None, str, int]:
+    if not text:
+        return None, "", 0
+    soup = BeautifulSoup(text, "html.parser")
+    title = soup.title.get_text(" ", strip=True) if soup.title else None
+    for element in soup(["head", "script", "style", "noscript", "template"]):
+        element.decompose()
+    body = soup.body or soup
+    visible_text = re.sub(r"\s+", " ", body.get_text(" ", strip=True)).strip()
+    return title, visible_text[:500], len(visible_text)
+
+
+def _append_browser_evidence(
+    fetch_details: list[dict[str, Any]],
+    result: BrowserFetchResult | IssuerUnavailableError,
+    *,
+    requested_url: str,
+    adapter: str,
+) -> None:
+    if isinstance(result, IssuerUnavailableError):
+        evidence = getattr(result, "evidence", {})
+        fetch_entry = {
+            "requested_url": requested_url,
+            "final_url": evidence.get("final_url"),
+            "http_status": evidence.get("http_status"),
+            "page_title": evidence.get("page_title"),
+            "visible_text_preview": evidence.get("visible_text", ""),
+            "visible_text_length": evidence.get("visible_text_length", 0),
+            "adapter": adapter,
+            "fetcher": "playwright",
+            "error_type": result.reason,
+        }
+        fetch_details.append(fetch_entry)
+        logger.info(
+            "Authenticity issuer attempt %s",
+            json.dumps(fetch_entry, ensure_ascii=False),
+        )
+        return
+    fetch_entry = {
+        "requested_url": requested_url,
+        "final_url": result.final_url,
+        "http_status": result.status,
+        "page_title": result.page_title,
+        "visible_text_preview": result.visible_text[:500],
+        "visible_text_length": len(result.visible_text),
+        "adapter": adapter,
+        "fetcher": "playwright",
+        "json_response_count": len(result.json_responses),
+        "screenshot_path": result.screenshot_path,
+    }
+    fetch_details.append(fetch_entry)
+    logger.info(
+        "Authenticity issuer attempt %s",
+        json.dumps(fetch_entry, ensure_ascii=False),
+    )
+
+
+def _apply_aws_credly_comparisons(
+    comparison: dict[str, dict[str, Any]],
+    record: IssuerRecord,
+) -> bool:
+    """Apply AWS-specific issuer and title requirements to Credly record comparisons."""
+    issuer_matches = AWS_ISSUER_PHRASE.casefold() in (
+        record.issuer_org or ""
+    ).casefold()
+    comparison["issuer_org"] = {
+        "certificate_value": AWS_ISSUER_PHRASE,
+        "issuer_value": record.issuer_org,
+        "match_level": "match" if issuer_matches else "mismatch",
+        "score": 1.0 if issuer_matches else 0.0,
+    }
+
+    required_title = compare_title(AWS_CLOUD_PRACTITIONER_TITLE, record.title)
+    if required_title["match_level"] != "match":
+        title_comparison = dict(comparison["certificate_title"])
+        title_comparison["match_level"] = "mismatch"
+        title_comparison["score"] = min(
+            float(title_comparison.get("score") or 0.0),
+            float(required_title.get("score") or 0.0),
+        )
+        comparison["certificate_title"] = title_comparison
+    return issuer_matches
 
 
 def _new_or_queued_check(
@@ -389,7 +483,7 @@ def run_authenticity_check(
                 if testing_fake_enabled("TESTING_FAKE_AI"):
                     not_found = "NOT-FOUND" in (credential_id or "").upper()
                     fake_issuer_org = (
-                        "AWS Training and Certification"
+                        "Amazon Web Services Training and Certification"
                         if re.search(
                             r"\b(?:aws|amazon web services)\b",
                             " ".join(
@@ -444,39 +538,191 @@ def run_authenticity_check(
                                 timeout=timeout,
                             )
                         except SafeFetchError as exc:
-                            fetch_details.append(
-                                {
-                                    "requested_url": url,
-                                    "final_url": getattr(exc, "final_url", None),
-                                    "http_status": getattr(exc, "status", None),
-                                    "error": exc.__class__.__name__,
-                                }
+                            fetch_entry = {
+                                "requested_url": url,
+                                "final_url": getattr(exc, "final_url", None),
+                                "http_status": getattr(exc, "status", None),
+                                "page_title": None,
+                                "visible_text_preview": "",
+                                "visible_text_length": 0,
+                                "adapter": adapter.key,
+                                "fetcher": "httpx",
+                                "error_type": exc.__class__.__name__,
+                            }
+                            fetch_details.append(fetch_entry)
+                            logger.info(
+                                "Authenticity issuer attempt %s",
+                                json.dumps(fetch_entry, ensure_ascii=False),
                             )
                             raise
-                        fetch_details.append(
-                            {
-                                "requested_url": url,
-                                "final_url": result.final_url,
-                                "http_status": result.status,
-                            }
+                        page_title, visible_text_preview, visible_text_length = (
+                            _static_page_summary(result.text)
+                        )
+                        fetch_entry = {
+                            "requested_url": url,
+                            "final_url": result.final_url,
+                            "http_status": result.status,
+                            "page_title": page_title,
+                            "visible_text_preview": visible_text_preview,
+                            "visible_text_length": visible_text_length,
+                            "adapter": adapter.key,
+                            "fetcher": "httpx",
+                            "error_type": None,
+                        }
+                        fetch_details.append(fetch_entry)
+                        logger.info(
+                            "Authenticity issuer attempt %s",
+                            json.dumps(fetch_entry, ensure_ascii=False),
                         )
                         return result
+
+                    browser_fallback_attempted = False
+
+                    def fetch_with_browser_fallback(
+                        lookup_target: str,
+                        initial_error: IssuerUnavailableError,
+                    ) -> IssuerRecord | IssuerUnavailableError | None:
+                        nonlocal browser_fallback_attempted
+                        browser_reasons = {
+                            "js_rendered",
+                            "unrecognized_response",
+                            "network_error",
+                            "http_error",
+                            "empty_response",
+                        }
+                        if initial_error.reason not in browser_reasons:
+                            return initial_error
+                        browser_fallback_attempted = True
+                        browser_url = verification_url or lookup_target
+                        try:
+                            browser_result = fetch_browser_page(
+                                browser_url,
+                                holder_name=certificate.person_name or user.full_name,
+                                credential_id=credential_id,
+                                check_id=check.id,
+                                upload_dir=os.getenv(
+                                    "UPLOAD_DIR",
+                                    "./backend/uploads",
+                                ),
+                            )
+                        except IssuerUnavailableError as browser_error:
+                            _append_browser_evidence(
+                                fetch_details,
+                                browser_error,
+                                requested_url=browser_url,
+                                adapter=adapter.key,
+                            )
+                            return browser_error
+
+                        _append_browser_evidence(
+                            fetch_details,
+                            browser_result,
+                            requested_url=browser_url,
+                            adapter=adapter.key,
+                        )
+                        browser_response = FetchResult(
+                            final_url=browser_result.final_url,
+                            status=browser_result.status,
+                            content_type="text/html",
+                            text=browser_result.html,
+                            bytes=browser_result.html.encode("utf-8"),
+                            json_responses=browser_result.json_responses,
+                        )
+                        return adapter.lookup(
+                            lookup_target,
+                            lambda _url: browser_response,
+                        )
 
                     try:
                         lookup_target = verification_url or credential_id
                         lookup_attempted = True
                         issuer_result = adapter.lookup(lookup_target, fetch_issuer)
                     except IssuerUnavailableError as exc:
-                        lookup_unavailable = True
-                        issuer_result = exc
-                        reason = re.sub(r"[^a-zA-Z0-9 _-]", "", exc.reason)[:80]
-                        signals.append(
-                            {
-                                "code": "issuer_unavailable",
-                                "severity": "info",
-                                "message": f"The official issuer record could not be read ({reason or 'unavailable'}).",
-                            }
+                        issuer_result = fetch_with_browser_fallback(lookup_target, exc)
+                        lookup_unavailable = not isinstance(
+                            issuer_result,
+                            IssuerRecord,
                         )
+                        reason = re.sub(r"[^a-zA-Z0-9 _-]", "", exc.reason)[:80]
+                        if lookup_unavailable:
+                            unavailable_reason = (
+                                issuer_result.reason
+                                if isinstance(issuer_result, IssuerUnavailableError)
+                                else reason or "unavailable"
+                            )
+                            signals.append(
+                                {
+                                    "code": "issuer_unavailable",
+                                    "severity": "info",
+                                    "message": (
+                                        "The official issuer record could not be read "
+                                        f"({unavailable_reason})."
+                                    ),
+                                }
+                            )
+
+                    if (
+                        isinstance(issuer_result, IssuerRecord)
+                        and issuer_result.found
+                        and getattr(adapter, "key", None) == "credly"
+                        and not browser_fallback_attempted
+                        and (not issuer_result.issue_date or not issuer_result.expiry_date)
+                    ):
+                        browser_url = verification_url or issuer_result.source_url or ""
+                        try:
+                            browser_result = fetch_browser_page(
+                                browser_url,
+                                holder_name=certificate.person_name or user.full_name,
+                                credential_id=credential_id,
+                                check_id=check.id,
+                                upload_dir=os.getenv(
+                                    "UPLOAD_DIR",
+                                    "./backend/uploads",
+                                ),
+                            )
+                        except IssuerUnavailableError as browser_error:
+                            _append_browser_evidence(
+                                fetch_details,
+                                browser_error,
+                                requested_url=browser_url,
+                                adapter=adapter.key,
+                            )
+                            signals.append(
+                                {
+                                    "code": "issuer_dates_unavailable",
+                                    "severity": "info",
+                                    "message": (
+                                        "The Credly badge metadata was read, but its "
+                                        f"date details were unavailable ({browser_error.reason})."
+                                    ),
+                                }
+                            )
+                        else:
+                            _append_browser_evidence(
+                                fetch_details,
+                                browser_result,
+                                requested_url=browser_url,
+                                adapter=adapter.key,
+                            )
+                            not_found = (
+                                browser_result.status == 404
+                                or CredlyAdapter.is_explicit_not_found(
+                                    browser_result.visible_text
+                                )
+                            )
+                            if not_found:
+                                issuer_result = IssuerRecord(
+                                    found=False,
+                                    credential_id=credential_id,
+                                    extra={"method": "issuer_page"},
+                                    source_url=browser_result.final_url,
+                                    raw_excerpt=browser_result.visible_text[:2000],
+                                )
+                            else:
+                                CredlyAdapter.apply_json_dates(
+                                    issuer_result,
+                                    browser_result.json_responses,
+                                )
                 if issuer_result is None and lookup_attempted and not lookup_unavailable:
                     signals.append(
                         {
@@ -528,18 +774,18 @@ def run_authenticity_check(
             and getattr(adapter, "key", None) == "credly"
             and comparison_record is not None
         ):
-            comparison["issuer_org"] = compare_title(
-                "AWS Training and Certification",
-                comparison_record.issuer_org,
+            aws_issuer_matches = _apply_aws_credly_comparisons(
+                comparison,
+                comparison_record,
             )
-            if comparison["issuer_org"]["match_level"] == "mismatch":
+            if not aws_issuer_matches:
                 signals.append(
                     {
                         "code": "aws_issuer_mismatch",
                         "severity": "critical",
                         "message": (
                             "AWS credentials must be confirmed by a Credly record issued by "
-                            "AWS Training and Certification."
+                            "Amazon Web Services."
                         ),
                     }
                 )

@@ -1,6 +1,7 @@
 """API tests for queued issuer-backed authenticity checks."""
 
 from collections.abc import Generator
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,6 +18,7 @@ from backend.models import Certificate, CertificateAuthenticityCheck, User
 from backend.routes import certificates as certificate_routes
 from backend.schemas import ExtractedCertificateFields
 from backend.services.authenticity import service as authenticity_service
+from backend.services.authenticity.browser_fetch import BrowserFetchResult
 from backend.services.authenticity.evidence_extractor import CertificateEvidence
 from backend.services.authenticity.issuers.base import IssuerRecord, IssuerUnavailableError
 from backend.services.authenticity.safe_fetch import FetchHTTPError, FetchResult
@@ -25,6 +27,10 @@ _CREDLY_URL = (
     "https://www.credly.com/badges/64a171e7-02d5-4a18-a28a-91ab24983a7b/public_url"
 )
 _CREDENTIAL_ID = "64a171e7-02d5-4a18-a28a-91ab24983a7b"
+_AWS_CREDLY_URL = (
+    "https://www.credly.com/badges/fe41e3d0-8eae-49f8-ad37-7da283d8c39a/public_url"
+)
+_AWS_CREDENTIAL_ID = "fe41e3d0-8eae-49f8-ad37-7da283d8c39a"
 _PNG_BYTES = b"\x89PNG\r\n\x1a\n"
 
 
@@ -62,6 +68,14 @@ def authenticity_env(
 
     fixture_path = Path(__file__).parent / "fixtures" / "issuers" / "credly" / "valid.html"
     credly_html = fixture_path.read_text(encoding="utf-8")
+    aws_fixture_path = (
+        Path(__file__).parent
+        / "fixtures"
+        / "issuers"
+        / "credly"
+        / "AWS Certified Cloud Practitioner - Credly.html"
+    )
+    aws_credly_html = aws_fixture_path.read_text(encoding="utf-8")
     fetch_state = {"mode": "valid"}
 
     def mocked_safe_get(url: str, *, max_bytes: int, timeout: float) -> FetchResult:
@@ -74,18 +88,39 @@ def authenticity_env(
                 status=404,
                 final_url=url,
             )
+        response_text = aws_credly_html if fetch_state["mode"] == "aws" else credly_html
         return FetchResult(
             final_url=url,
             status=200,
             content_type="text/html",
-            text=credly_html,
-            bytes=credly_html.encode("utf-8"),
+            text=response_text,
+            bytes=response_text.encode("utf-8"),
+        )
+
+    def mocked_browser_fetch(url: str, **_kwargs) -> BrowserFetchResult:
+        json_responses: tuple[object, ...] = ()
+        if fetch_state["mode"] == "aws":
+            json_responses = (
+                {
+                    "issued_at": "2024-06-20T00:00:00Z",
+                    "expires_at": "2027-06-20T00:00:00Z",
+                },
+            )
+        return BrowserFetchResult(
+            final_url=url,
+            status=200,
+            page_title="Credly",
+            visible_text="",
+            html="",
+            json_responses=json_responses,
+            screenshot_path=None,
         )
 
     app.dependency_overrides[get_db] = override_get_db
     monkeypatch.setattr(database, "SessionLocal", test_sessions)
     monkeypatch.setattr(certificate_routes, "SessionLocal", test_sessions)
     monkeypatch.setattr(authenticity_service, "safe_get", mocked_safe_get)
+    monkeypatch.setattr(authenticity_service, "fetch_browser_page", mocked_browser_fetch)
     monkeypatch.setattr(
         authenticity_service,
         "extract_evidence",
@@ -325,6 +360,49 @@ def test_aws_credly_record_requires_aws_training_issuer(
         signal["code"] == "aws_issuer_mismatch"
         for signal in latest.json()["signals"]
     )
+
+
+def test_aws_credly_fixture_uses_browser_json_dates_and_matches_account(
+    authenticity_env: tuple[TestClient, sessionmaker[Session], Path, dict[str, str]],
+) -> None:
+    client, session_factory, upload_dir, fetch_state = authenticity_env
+    expected_name = "Potlapalli Shanmukha Ganesh"
+    token = _register_and_login(client, expected_name, "aws-ccp@example.com")
+    certificate_id = _create_certificate(
+        session_factory,
+        upload_dir,
+        "aws-ccp@example.com",
+        person_name=expected_name,
+        title="AWS Certified Cloud Practitioner",
+        credential_id=_AWS_CREDENTIAL_ID,
+    )
+    with session_factory() as db:
+        certificate = db.get(Certificate, certificate_id)
+        assert certificate is not None
+        certificate.organizer = "Amazon Web Services"
+        certificate.start_date = date.fromisoformat("2024-06-20")
+        certificate.end_date = date.fromisoformat("2027-06-20")
+        db.commit()
+    fetch_state["mode"] = "aws"
+
+    queued = _verify(
+        client,
+        token,
+        certificate_id,
+        body={
+            "credential_id": _AWS_CREDENTIAL_ID,
+            "verification_url": _AWS_CREDLY_URL,
+        },
+    )
+    latest = client.get(
+        f"/api/certificates/{certificate_id}/authenticity",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert queued.status_code == 202
+    assert latest.json()["verdict"] == "authentic"
+    assert latest.json()["issuer_record"]["issue_date"] == "2024-06-20T00:00:00Z"
+    assert latest.json()["issuer_record"]["expiry_date"] == "2027-06-20T00:00:00Z"
 
 
 def test_authenticity_endpoints_enforce_ownership_and_per_user_rate_limit(

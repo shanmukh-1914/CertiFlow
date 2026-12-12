@@ -19,6 +19,8 @@ _NOT_FOUND = re.compile(
     r"\b(?:not found|record not found|does not exist|doesn't exist|"
     r"(?:invalid|not valid)\s+(?:credential|certificate|badge)|"
     r"(?:credential|certificate|badge)\s+(?:is\s+)?(?:invalid|not valid)|"
+    r"(?:credential|certificate|badge)\s+(?:(?:is|was|has been)\s+)?revoked|"
+    r"revoked\s+(?:credential|certificate|badge)|"
     r"no\s+(?:such\s+)?(?:credential|certificate|badge)|"
     r"(?:credential|certificate|badge)\s+(?:record\s+)?was\s+not\s+found|"
     r"sorry you dont have a certificate)\b",
@@ -243,6 +245,15 @@ def _parse_structured_record(value: object, source_url: str) -> IssuerRecord | N
     return None
 
 
+def _json_date_value(responses: Iterable[object], *keys: str) -> str | None:
+    for response in responses:
+        for document in _walk_json_objects(response):
+            value = _first(document, *keys)
+            if value:
+                return value
+    return None
+
+
 class HtmlIssuerAdapter(IssuerAdapter):
     """Shared safe response handling and structured HTML parsing."""
 
@@ -306,7 +317,13 @@ class HtmlIssuerAdapter(IssuerAdapter):
             raise IssuerUnavailableError("empty_response")
         return response
 
-    def _parse_html(self, html: str, source_url: str, credential_id: str | None) -> IssuerRecord:
+    def _parse_html(
+        self,
+        html: str,
+        source_url: str,
+        credential_id: str | None,
+        json_responses: Iterable[object] = (),
+    ) -> IssuerRecord:
         soup = BeautifulSoup(html, "html.parser")
         page_text = soup.get_text(" ", strip=True)
         excerpt = page_text or html
@@ -322,19 +339,33 @@ class HtmlIssuerAdapter(IssuerAdapter):
         if self._is_generic_verification_route(source_url):
             raise IssuerUnavailableError("generic_verification_page")
 
-        structured_documents = _jsonld_documents(soup) + _embedded_json_documents(soup)
-        for document in structured_documents:
-            record = _parse_structured_record(document, source_url)
-            if record:
-                record.extra["method"] = "issuer_page"
-                return record
-
         metadata: dict[str, str] = {}
         for tag in soup.find_all("meta"):
             key = tag.get("property") or tag.get("name") or tag.get("itemprop")
             content = tag.get("content")
             if isinstance(key, str) and isinstance(content, str):
                 metadata[key.casefold()] = content.strip()
+
+        if self.key == "credly":
+            credly_record = self._parse_credly_metadata(
+                soup,
+                page_text,
+                metadata,
+                source_url,
+                credential_id,
+                json_responses,
+            )
+            if credly_record is not None:
+                return credly_record
+
+        structured_documents = _jsonld_documents(soup) + _embedded_json_documents(soup)
+        for document in structured_documents:
+            record = _parse_structured_record(document, source_url)
+            if record:
+                record.extra["method"] = "issuer_page"
+                if self.key == "credly":
+                    self.apply_json_dates(record, json_responses)
+                return record
 
         og_title = metadata.get("og:title") or metadata.get("twitter:title")
         og_description = metadata.get("og:description") or metadata.get("description")
@@ -385,6 +416,111 @@ class HtmlIssuerAdapter(IssuerAdapter):
             source_url=source_url,
             raw_excerpt=og_description or excerpt,
         )
+
+    def _parse_credly_metadata(
+        self,
+        soup: BeautifulSoup,
+        page_text: str,
+        metadata: dict[str, str],
+        source_url: str,
+        credential_id: str | None,
+        json_responses: Iterable[object],
+    ) -> IssuerRecord | None:
+        """Prefer Credly's static social metadata for badge identity fields."""
+        og_title = metadata.get("og:title") or metadata.get("twitter:title") or ""
+        og_description = metadata.get("og:description") or metadata.get("description") or ""
+        title_tag = soup.title.get_text(" ", strip=True) if soup.title else ""
+        credly_match = re.fullmatch(
+            r"(.+?)\s+was issued by\s+(.+?)\s+to\s+(.+?)\.?",
+            og_title,
+            flags=re.IGNORECASE,
+        )
+        if credly_match:
+            title, issuer_org, holder_name = (
+                part.strip() for part in credly_match.groups()
+            )
+        else:
+            title = (
+                metadata.get("og:credential:title")
+                or metadata.get("badge:title")
+                or og_title
+                or title_tag
+            )
+            title = re.sub(r"\s+-\s+Credly$", "", title, flags=re.IGNORECASE).strip()
+            holder_name = (
+                metadata.get("og:recipient")
+                or metadata.get("badge:earner")
+                or metadata.get("credly:earner")
+                or metadata.get("earner")
+                or metadata.get("recipient")
+                or metadata.get("issued_to")
+                or _value_by_label(
+                    og_description,
+                    ("Issued to", "Awarded to", "Earner", "Recipient", "Holder"),
+                )
+            )
+            issuer_org = (
+                metadata.get("og:issuer")
+                or metadata.get("badge:issuer")
+                or metadata.get("credly:issuer")
+                or metadata.get("issuer")
+                or _value_by_label(og_description, ("Issued by", "Issuer"))
+            )
+
+        if not title or title.casefold() in _GENERIC_TITLES or not holder_name:
+            return None
+
+        record = IssuerRecord(
+            found=True,
+            holder_name=holder_name,
+            title=title,
+            issuer_org=issuer_org or self.display_name,
+            issue_date=_value_by_label(
+                page_text,
+                ("Issued", "Issue date", "Issued on", "Date issued"),
+            ),
+            expiry_date=_value_by_label(
+                page_text,
+                ("Expires", "Expiry date", "Valid until"),
+            ),
+            credential_id=credential_id or self.credential_id_from_url(source_url),
+            extra={"metadata": metadata, "method": "issuer_page", "source": "meta_tags"},
+            source_url=source_url,
+            raw_excerpt=og_description or page_text,
+        )
+        self.apply_json_dates(record, json_responses)
+        return record
+
+    @staticmethod
+    def apply_json_dates(
+        record: IssuerRecord,
+        json_responses: Iterable[object],
+    ) -> None:
+        record.issue_date = (
+            _json_date_value(
+                json_responses,
+                "issued_at",
+                "issuedOn",
+                "issuanceDate",
+                "issue_date",
+            )
+            or record.issue_date
+        )
+        record.expiry_date = (
+            _json_date_value(
+                json_responses,
+                "expires_at",
+                "expires",
+                "expirationDate",
+                "expiry_date",
+            )
+            or record.expiry_date
+        )
+
+    @staticmethod
+    def is_explicit_not_found(text: str) -> bool:
+        """Return whether Credly page text explicitly rejects or revokes the badge."""
+        return bool(_NOT_FOUND.search(text))
 
     @staticmethod
     def _is_js_shell(soup: BeautifulSoup) -> bool:
@@ -464,7 +600,12 @@ class HtmlIssuerAdapter(IssuerAdapter):
                 record.extra["method"] = "issuer_api"
                 return record
             raise IssuerUnavailableError("unrecognized_response")
-        return self._parse_html(body, response.final_url, credential_id)
+        return self._parse_html(
+            body,
+            response.final_url,
+            credential_id,
+            getattr(response, "json_responses", ()),
+        )
 
 
 class CourseraAdapter(HtmlIssuerAdapter):

@@ -60,6 +60,7 @@ class FetchResult:
     content_type: str | None
     text: str | None
     bytes: bytes
+    json_responses: tuple[object, ...] = ()
 
 
 class _PinnedIPTransport(httpx.BaseTransport):
