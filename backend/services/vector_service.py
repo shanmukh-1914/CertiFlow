@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -91,6 +92,11 @@ def _generate_embedding(
             vector = embed_fn(text)
             return [float(x) for x in vector]
 
+        from backend.services.testing_fakes import testing_fake_enabled
+
+        if testing_fake_enabled("TESTING_FAKE_AI"):
+            return _generate_testing_embedding(text)
+
         model = _get_embedding_model()
         encoded = model.encode(text, normalize_embeddings=True)
         return [float(x) for x in encoded.tolist()]
@@ -99,6 +105,36 @@ def _generate_embedding(
     except Exception as exc:
         logger.error("Embedding generation failed: %s", exc.__class__.__name__)
         raise EmbeddingModelError("Failed to generate text embedding.") from exc
+
+
+def _generate_testing_embedding(text: str) -> list[float]:
+    """Create stable local embeddings with a small synonym map for E2E search."""
+    import hashlib
+    import math
+
+    dimensions = 128
+    vector = [0.0] * dimensions
+    concepts = {
+        "security": "secure",
+        "secure": "secure",
+        "protection": "secure",
+        "protect": "secure",
+        "cybersecurity": "secure",
+        "cyber": "secure",
+        "resilience": "resilient",
+        "resilient": "resilient",
+    }
+    for token in re.findall(r"[a-z0-9]+", text.casefold()):
+        normalized = concepts.get(token, token)
+        digest = hashlib.sha256(normalized.encode("utf-8")).digest()
+        index = int.from_bytes(digest[:4], "big") % dimensions
+        weight = 1.0 if normalized in {"secure", "resilient"} else 0.15
+        vector[index] += weight
+
+    magnitude = math.sqrt(sum(value * value for value in vector))
+    if magnitude:
+        return [value / magnitude for value in vector]
+    return vector
 
 
 def _get_certificates_collection(persist_directory: str | Path | None = None) -> Any:

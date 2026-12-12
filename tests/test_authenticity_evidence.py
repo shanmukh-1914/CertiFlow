@@ -5,7 +5,17 @@ from types import SimpleNamespace
 import pytest
 import qrcode
 
-from backend.services.authenticity.evidence_extractor import extract_evidence
+from backend.services.authenticity.evidence_extractor import (
+    CertificateEvidence,
+    CredentialIdCandidate,
+    URLCandidate,
+    extract_evidence,
+    normalize_verification_url,
+)
+from backend.services.authenticity.service import (
+    _credential_candidate_from_evidence,
+    _url_candidate_from_evidence,
+)
 
 
 def _write_qr_image(path: Path, payload: str) -> Path:
@@ -108,3 +118,45 @@ def test_qr_decode_failure_returns_empty_payloads(tmp_path: Path, monkeypatch: p
     )
     evidence = extract_evidence(image_path, "image/png", "")
     assert evidence.qr_payloads == []
+
+
+def test_verification_url_normalization_upgrades_and_removes_tracking_data() -> None:
+    normalized = normalize_verification_url(
+        "http://WWW.Coursera.org/verify/ABC123/?utm_source=mail&fbclid=click&lang=en#details"
+    )
+
+    assert normalized == "https://www.coursera.org/verify/ABC123?lang=en"
+
+
+def test_qr_and_link_evidence_take_precedence_over_ocr_candidates() -> None:
+    evidence = CertificateEvidence(
+        urls=[
+            "https://text.example.org/credential/OCR",
+            "https://verify.example.org/credential/PDF",
+            "https://verify.example.org/credential/QR",
+        ],
+        url_candidates=[
+            URLCandidate("https://text.example.org/credential/OCR", "ocr_text"),
+            URLCandidate("https://verify.example.org/credential/PDF", "pdf_annotation"),
+            URLCandidate("https://verify.example.org/credential/QR", "qr_code"),
+        ],
+        credential_ids=[
+            CredentialIdCandidate("Certificate ID", "OCR-123", "ocr_text"),
+            CredentialIdCandidate("QR credential ID", "QR-456", "qr_code"),
+        ],
+    )
+
+    assert _url_candidate_from_evidence(evidence) == (
+        "https://verify.example.org/credential/QR",
+        "qr_code",
+    )
+    assert _credential_candidate_from_evidence(evidence) == ("QR-456", "qr_code")
+    evidence.url_candidates = [
+        candidate
+        for candidate in evidence.url_candidates
+        if candidate.source != "qr_code"
+    ]
+    assert _url_candidate_from_evidence(evidence) == (
+        "https://verify.example.org/credential/PDF",
+        "pdf_annotation",
+    )

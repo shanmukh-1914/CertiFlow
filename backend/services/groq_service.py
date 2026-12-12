@@ -67,6 +67,23 @@ def _get_groq_config() -> tuple[str, str]:
     return api_key, model
 
 
+def _testing_fake_extracted_fields() -> ExtractedCertificateFields:
+    """Return fixed certificate fields for explicitly enabled local E2E runs."""
+    return ExtractedCertificateFields(
+        person_name="E2E Test User",
+        certificate_title="Cyber Security Foundations",
+        organizer="CertiFlow Testing Academy",
+        start_date="2026-10-01",
+        end_date="2026-10-02",
+        duration="2 days",
+        category="Professional Certification",
+        additional_details={
+            "credential_id": "E2E-AUTHENTIC-001",
+            "skills": ["security", "cloud resilience"],
+        },
+    )
+
+
 def _build_system_prompt() -> str:
     """Build deterministic system instructions for structured JSON extraction."""
     categories = ", ".join(ALLOWED_CERTIFICATE_CATEGORIES)
@@ -105,6 +122,11 @@ def extract_certificate_fields_with_groq(
     cleaned_text = (extracted_text or "").strip()
     if not cleaned_text:
         raise EmptyCertificateTextError("Certificate text is empty; nothing to extract.")
+
+    from backend.services.testing_fakes import testing_fake_enabled
+
+    if testing_fake_enabled("TESTING_FAKE_AI"):
+        return _testing_fake_extracted_fields()
 
     if client is None:
         api_key, model = _get_groq_config()
@@ -212,6 +234,16 @@ def validate_and_extract_certificate_with_groq(
     cleaned_text = (extracted_text or "").strip()
     if not cleaned_text:
         raise EmptyCertificateTextError("Certificate text is empty; nothing to validate.")
+
+    from backend.services.testing_fakes import testing_fake_enabled
+
+    if testing_fake_enabled("TESTING_FAKE_AI"):
+        return CertificateValidationAndExtractionResult(
+            is_certificate=True,
+            confidence=1.0,
+            reason="Deterministic local E2E certificate fixture.",
+            extracted_fields=_testing_fake_extracted_fields(),
+        )
 
     if client is None:
         api_key, model = _get_groq_config()

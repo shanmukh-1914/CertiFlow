@@ -269,6 +269,7 @@ def test_multiple_upload_batch_handles_valid_and_invalid_independently(test_env)
     assert len(data["certificates"]) == 1
     assert len(data["rejected_files"]) == 1
     assert data["rejected_files"][0]["filename"] == "receipt.png"
+    assert "1 file(s) rejected as not supported." in data["message"]
     assert db_session.query(Certificate).count() == 1
 
 

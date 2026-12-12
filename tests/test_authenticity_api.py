@@ -9,14 +9,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from backend import database
 from backend.database import create_db_engine, get_db
 from backend.init_db import init_db
 from backend.main import app
-from backend.models import Certificate, User
+from backend.models import Certificate, CertificateAuthenticityCheck, User
 from backend.routes import certificates as certificate_routes
 from backend.schemas import ExtractedCertificateFields
 from backend.services.authenticity import service as authenticity_service
 from backend.services.authenticity.evidence_extractor import CertificateEvidence
+from backend.services.authenticity.issuers.base import IssuerRecord, IssuerUnavailableError
 from backend.services.authenticity.safe_fetch import FetchHTTPError, FetchResult
 
 _CREDLY_URL = (
@@ -81,6 +83,7 @@ def authenticity_env(
         )
 
     app.dependency_overrides[get_db] = override_get_db
+    monkeypatch.setattr(database, "SessionLocal", test_sessions)
     monkeypatch.setattr(certificate_routes, "SessionLocal", test_sessions)
     monkeypatch.setattr(authenticity_service, "safe_get", mocked_safe_get)
     monkeypatch.setattr(
@@ -182,6 +185,11 @@ def test_authenticity_api_returns_authentic_and_history(
     assert latest.json()["status"] == "completed"
     assert latest.json()["verdict"] == "authentic"
     assert latest.json()["method"] == "issuer_page"
+    assert latest.json()["debug_details"]["credential_id_source"] == "user_override"
+    assert latest.json()["debug_details"]["verification_url_source"] == "user_override"
+    assert latest.json()["debug_details"]["adapter"] == "credly"
+    assert latest.json()["debug_details"]["fetches"][0]["http_status"] == 200
+    assert latest.json()["debug_details"]["fetches"][0]["requested_url"] == _CREDLY_URL
 
     history = client.get(
         f"/api/certificates/{certificate_id}/authenticity/history",
@@ -258,6 +266,65 @@ def test_authenticity_api_handles_missing_id_and_lookalike_url(
     )
     assert lookalike.status_code == 202
     assert lookalike_result.json()["verdict"] == "likely_fake"
+
+
+def test_unknown_non_imitating_issuer_is_unverifiable_and_not_fetched(
+    authenticity_env: tuple[TestClient, sessionmaker[Session], Path, dict[str, str]],
+) -> None:
+    client, session_factory, upload_dir, _ = authenticity_env
+    token = _register_and_login(client, "Ellen Ostrow", "unknown-issuer@example.com")
+    certificate_id = _create_certificate(
+        session_factory,
+        upload_dir,
+        "unknown-issuer@example.com",
+        credential_id=None,
+    )
+
+    queued = _verify(
+        client,
+        token,
+        certificate_id,
+        body={"verification_url": "https://unknown-issuer.example/record/123"},
+    )
+    latest = client.get(
+        f"/api/certificates/{certificate_id}/authenticity",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert queued.status_code == 202
+    assert latest.json()["verdict"] == "unverifiable"
+    assert "issuer not supported yet" in latest.json()["summary"].lower()
+    assert latest.json()["debug_details"]["fetches"] == []
+
+
+def test_aws_credly_record_requires_aws_training_issuer(
+    authenticity_env: tuple[TestClient, sessionmaker[Session], Path, dict[str, str]],
+) -> None:
+    client, session_factory, upload_dir, _ = authenticity_env
+    token = _register_and_login(client, "Ellen Ostrow", "aws-issuer@example.com")
+    certificate_id = _create_certificate(
+        session_factory,
+        upload_dir,
+        "aws-issuer@example.com",
+    )
+    with session_factory() as db:
+        certificate = db.get(Certificate, certificate_id)
+        assert certificate is not None
+        certificate.organizer = "Amazon Web Services"
+        db.commit()
+
+    assert _verify(client, token, certificate_id).status_code == 202
+    latest = client.get(
+        f"/api/certificates/{certificate_id}/authenticity",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert latest.json()["verdict"] == "mismatch"
+    assert latest.json()["field_comparison"]["issuer_org"]["match_level"] == "mismatch"
+    assert any(
+        signal["code"] == "aws_issuer_mismatch"
+        for signal in latest.json()["signals"]
+    )
 
 
 def test_authenticity_endpoints_enforce_ownership_and_per_user_rate_limit(
@@ -340,4 +407,108 @@ def test_successful_auto_extraction_passes_ocr_to_authenticity_worker(
         assert certificate is not None
         assert certificate.extraction_status == "completed"
     assert captured == [(certificate_id, "OCR certificate content")]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected_verdict", "expected_status"),
+    [
+        ("authentic", "authentic", "completed"),
+        ("mismatch", "mismatch", "completed"),
+        ("likely_fake", "likely_fake", "completed"),
+        ("suspicious", "suspicious", "completed"),
+        ("unverifiable", "unverifiable", "completed"),
+        ("error", "error", "failed"),
+    ],
+)
+def test_authenticity_verdicts_keep_certificate_badge_in_sync_with_latest_check(
+    authenticity_env: tuple[TestClient, sessionmaker[Session], Path, dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: str,
+    expected_verdict: str,
+    expected_status: str,
+) -> None:
+    client, session_factory, upload_dir, _ = authenticity_env
+    token = _register_and_login(client, "Ellen Ostrow", f"{scenario}@example.com")
+    certificate_id = _create_certificate(
+        session_factory,
+        upload_dir,
+        f"{scenario}@example.com",
+    )
+    official_record = IssuerRecord(
+        found=scenario != "likely_fake",
+        holder_name="Ellen Ostrow",
+        title=(
+            None
+            if scenario == "suspicious"
+            else "Different Course"
+            if scenario == "mismatch"
+            else "Professional Certified Coach (PCC)"
+        ),
+        issuer_org="Credly",
+        credential_id=_CREDENTIAL_ID,
+        source_url=_CREDLY_URL,
+    )
+
+    class MockIssuerAdapter:
+        key = "credly"
+
+        def build_verification_url(self, credential_id: str) -> str:
+            assert credential_id == _CREDENTIAL_ID
+            return _CREDLY_URL
+
+        def lookup(self, url_or_id: str, _fetch):
+            assert url_or_id.startswith("https://www.credly.com/")
+            if scenario in {"unverifiable", "suspicious"}:
+                raise IssuerUnavailableError("captcha")
+            if scenario == "error":
+                raise RuntimeError("mock issuer adapter failure")
+            return official_record
+
+    adapter = MockIssuerAdapter()
+    monkeypatch.setattr(
+        authenticity_service,
+        "find_adapter",
+        lambda _url, _evidence, _ocr_text: adapter,
+    )
+    warning_signals = (
+        [{"code": "unknown_issuer_domain", "severity": "warning", "message": "Review required."}]
+        if scenario == "suspicious"
+        else []
+    )
+    monkeypatch.setattr(
+        authenticity_service,
+        "collect_forensic_signals",
+        lambda *_args, **_kwargs: warning_signals,
+    )
+
+    queued = _verify(
+        client,
+        token,
+        certificate_id,
+        body={"credential_id": _CREDENTIAL_ID, "verification_url": _CREDLY_URL},
+    )
+    assert queued.status_code == 202
+
+    headers = {"Authorization": f"Bearer {token}"}
+    latest = client.get(
+        f"/api/certificates/{certificate_id}/authenticity",
+        headers=headers,
+    )
+    history = client.get(
+        f"/api/certificates/{certificate_id}/authenticity/history",
+        headers=headers,
+    )
+    assert latest.status_code == 200
+    assert history.status_code == 200
+    assert latest.json()["verdict"] == expected_verdict
+    assert latest.json()["status"] == expected_status
+    assert history.json()[0]["id"] == latest.json()["id"]
+    assert history.json()[0]["verdict"] == latest.json()["verdict"]
+
+    with session_factory() as db:
+        certificate = db.get(Certificate, certificate_id)
+        check = db.get(CertificateAuthenticityCheck, latest.json()["id"])
+        assert certificate is not None
+        assert check is not None
+        assert certificate.authenticity_verdict == check.verdict == expected_verdict
 

@@ -113,6 +113,53 @@
             </div>
           </div>
         </div>
+
+        <section id="my-certiflow-card" class="card profile-card-settings" aria-labelledby="public-card-heading">
+          <div class="profile-card-section-heading">
+            <div>
+              <h2 id="public-card-heading">My CertiFlow Card</h2>
+              <p class="panel-subtitle">Share your verified achievements with a unique public profile link.</p>
+            </div>
+            <span id="public-profile-visibility" class="badge badge-accent">Loading profile…</span>
+          </div>
+
+          <div id="public-profile-alert" class="alert hidden" role="alert" aria-live="polite"></div>
+
+          <div class="profile-card-layout">
+            <div class="profile-card-preview-wrap">
+              <img
+                id="profile-card-preview"
+                class="profile-card-preview"
+                alt="Preview of your downloadable CertiFlow card"
+              />
+            </div>
+
+            <div class="profile-card-controls">
+              <div class="profile-card-counts" aria-live="polite">
+                <p><strong id="issuer-verified-count">0</strong> issuer-verified</p>
+                <p><strong id="self-declared-count">0</strong> self-declared (not issuer-verified)</p>
+              </div>
+
+              <label class="form-group profile-link-field" for="public-profile-link">
+                <span>Public profile link</span>
+                <input id="public-profile-link" class="form-control" type="text" readonly />
+              </label>
+
+              <div class="profile-card-actions">
+                <button id="download-profile-card" type="button" class="btn btn-primary">Download card (PNG)</button>
+                <button id="download-profile-qr" type="button" class="btn btn-secondary">Download QR only</button>
+                <button id="copy-profile-link" type="button" class="btn btn-ghost">Copy profile link</button>
+                <button id="share-profile-link" type="button" class="btn btn-ghost">Share</button>
+                <button id="toggle-profile-visibility" type="button" class="btn btn-secondary" aria-pressed="true">
+                  Make profile private
+                </button>
+                <button id="regenerate-profile-link" type="button" class="btn btn-ghost">
+                  Regenerate link
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -120,7 +167,7 @@
   <script src="js/config.js"></script>
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
-  <script src="js/profile-page.js?v=2"></script>
+  <script src="js/profile-page.js?v=3"></script>
   <script src="js/space-background.js"></script>
 </body>
 </html>

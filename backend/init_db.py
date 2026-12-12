@@ -1,5 +1,7 @@
 """Initialize and safely migrate SQLite database tables for CertiFlow."""
 
+import secrets
+
 from sqlalchemy import Engine, inspect, text
 
 from backend import models  # noqa: F401 - Registers ORM models with Base.metadata
@@ -21,6 +23,26 @@ def _apply_safe_migrations(bind_engine: Engine) -> None:
                         "ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
                     )
                 )
+        if "public_slug" not in user_columns:
+            with bind_engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE users ADD COLUMN public_slug VARCHAR(12)")
+                )
+        if "profile_public" not in user_columns:
+            with bind_engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "ALTER TABLE users "
+                        "ADD COLUMN profile_public BOOLEAN NOT NULL DEFAULT TRUE"
+                    )
+                )
+        _backfill_unique_tokens(
+            bind_engine,
+            table="users",
+            column="public_slug",
+            token_bytes=9,
+            index_name="ix_users_public_slug",
+        )
 
     if "certificates" in table_names:
         cert_columns = {column["name"] for column in inspector.get_columns("certificates")}
@@ -65,6 +87,18 @@ def _apply_safe_migrations(bind_engine: Engine) -> None:
                         "ADD COLUMN authenticity_verdict VARCHAR(30) DEFAULT 'not_checked'"
                     )
                 )
+        if "public_id" not in cert_columns:
+            with bind_engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE certificates ADD COLUMN public_id VARCHAR(16)")
+                )
+        _backfill_unique_tokens(
+            bind_engine,
+            table="certificates",
+            column="public_id",
+            token_bytes=12,
+            index_name="ix_certificates_public_id",
+        )
 
         cert_indexes = {index["name"] for index in inspector.get_indexes("certificates")}
         if "ix_certificates_credential_id" not in cert_indexes:
@@ -75,6 +109,54 @@ def _apply_safe_migrations(bind_engine: Engine) -> None:
                         "ON certificates (credential_id)"
                     )
                 )
+
+    if "certificate_authenticity_checks" in table_names:
+        check_columns = {
+            column["name"]
+            for column in inspector.get_columns("certificate_authenticity_checks")
+        }
+        if "debug_details" not in check_columns:
+            with bind_engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "ALTER TABLE certificate_authenticity_checks "
+                        "ADD COLUMN debug_details JSON"
+                    )
+                )
+
+
+def _backfill_unique_tokens(
+    bind_engine: Engine,
+    *,
+    table: str,
+    column: str,
+    token_bytes: int,
+    index_name: str,
+) -> None:
+    """Fill missing or duplicate public tokens before enforcing uniqueness."""
+    with bind_engine.begin() as connection:
+        rows = connection.execute(
+            text(f"SELECT id, {column} FROM {table} ORDER BY id")
+        ).all()
+        seen: set[str] = set()
+        for row_id, value in rows:
+            if value and value not in seen:
+                seen.add(value)
+                continue
+            token = secrets.token_urlsafe(token_bytes)
+            while token in seen:
+                token = secrets.token_urlsafe(token_bytes)
+            connection.execute(
+                text(f"UPDATE {table} SET {column} = :token WHERE id = :row_id"),
+                {"token": token, "row_id": row_id},
+            )
+            seen.add(token)
+        connection.execute(
+            text(
+                f"CREATE UNIQUE INDEX IF NOT EXISTS {index_name} "
+                f"ON {table} ({column})"
+            )
+        )
 
 
 def init_db(target_engine: Engine | None = None) -> None:

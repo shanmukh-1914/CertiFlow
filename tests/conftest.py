@@ -27,6 +27,29 @@ def _disable_automatic_authenticity_checks(
 
 
 @pytest.fixture(autouse=True)
+def _prevent_unmocked_background_extraction(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Prevent API uploads from reaching OCR/Groq unless a test explicitly mocks them."""
+    extraction_tests = {
+        "test_upload_triggers_background_extraction_and_persists_fields",
+        "test_background_extraction_failure_records_failed_status_without_verifying",
+        "test_batch_concurrent_extraction_isolates_records_and_skips_completed",
+    }
+    if (
+        request.path.name == "test_auto_extraction.py"
+        and request.node.name in extraction_tests
+    ):
+        return
+
+    monkeypatch.setattr(
+        "backend.routes.certificates._run_batch_extraction",
+        lambda _certificate_ids: None,
+    )
+
+
+@pytest.fixture(autouse=True)
 def _bypass_upload_content_validation_for_unrelated_tests(
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,

@@ -8,6 +8,7 @@ from typing import Any
 from dateutil import parser as date_parser
 from rapidfuzz import fuzz
 
+from backend.services.authenticity.evidence_extractor import normalize_verification_url
 from backend.services.authenticity.issuers.base import IssuerRecord
 
 # Require strong token-set similarity for a full fuzzy match; initials remain partial.
@@ -209,6 +210,7 @@ def normalize_credential_id(value: str | None) -> str:
     """Remove separators and case differences from credential identifiers."""
     if not value:
         return ""
+    value = normalize_verification_url(value) or value
     return re.sub(r"[\s\-\u2010-\u2015]+", "", value).casefold()
 
 
@@ -251,10 +253,12 @@ def compare_certificate_fields(
     certificate_issue_date = _get_value(certificate, "start_date", "issue_date")
     certificate_expiry_date = _get_value(certificate, "end_date", "expiry_date")
     certificate_id = _get_value(certificate, "credential_id")
+    certificate_issuer = _get_value(certificate, "organizer", "issuer_org")
 
     return {
         "person_name": compare_name(certificate_name, issuer.holder_name),
         "certificate_title": compare_title(certificate_title, issuer.title),
+        "issuer_org": compare_title(certificate_issuer, issuer.issuer_org),
         "issue_date": compare_date(certificate_issue_date, issuer.issue_date),
         "expiry_date": compare_date(certificate_expiry_date, issuer.expiry_date),
         "credential_id": compare_credential_id(certificate_id, issuer.credential_id),

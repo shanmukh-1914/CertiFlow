@@ -3,6 +3,7 @@
 import csv
 import io
 from datetime import datetime, timezone
+from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -197,7 +198,9 @@ def generate_pdf(certificates: list[Certificate]) -> bytes:
         table_data: list[list[object]] = [EXPORT_HEADERS]
         for cert in certificates:
             raw_row = _format_certificate_row(cert, sanitize_formulas=False)
-            table_data.append([Paragraph(val or "—", cell_style) for val in raw_row])
+            table_data.append(
+                [Paragraph(escape(val or "—"), cell_style) for val in raw_row]
+            )
 
         col_widths = [45, 85, 130, 95, 62, 62, 58, 78, 68, 90]
         table = Table(table_data, colWidths=col_widths, repeatRows=1)
@@ -347,7 +350,7 @@ def generate_single_certificate_pdf(certificate: Certificate) -> bytes:
         textColor=colors.HexColor("#101B35"),
         spaceAfter=10,
     )
-    elements = [Paragraph(display_name, title_style), Spacer(1, 6)]
+    elements = [Paragraph(escape(display_name), title_style), Spacer(1, 6)]
 
     table_data = [["Field", "Value"]]
     for h, v in zip(headers, row):

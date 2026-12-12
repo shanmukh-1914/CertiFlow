@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="View a CertiFlow public verified profile." />
+  <title>Verified Profile — CertiFlow</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <main class="public-profile-page">
+    <a class="brand public-profile-brand" href="index.html">
+      <img src="assets/logo.svg" alt="" />
+      <span>CertiFlow</span>
+    </a>
+
+    <p id="public-profile-loading" class="public-profile-message" role="status">Loading verified profile…</p>
+
+    <section id="public-profile-unavailable" class="card public-profile-message" role="status" hidden>
+      <h1>This profile is unavailable</h1>
+      <p>The profile may not exist or its owner may have made it private.</p>
+    </section>
+
+    <section id="public-profile-error" class="card public-profile-message" role="alert" hidden>
+      <h1>Profile could not be loaded</h1>
+      <p>Please try again later.</p>
+    </section>
+
+    <div id="public-profile-content" hidden>
+      <header class="card public-profile-header">
+        <p class="public-profile-eyebrow">CERTIFLOW PUBLIC PROFILE</p>
+        <h1 id="public-profile-name"></h1>
+        <p id="public-profile-member-since" class="panel-subtitle"></p>
+      </header>
+
+      <section class="card public-profile-section" aria-labelledby="issuer-verified-heading">
+        <div class="public-profile-section-heading">
+          <div>
+            <p class="public-profile-eyebrow public-profile-eyebrow-verified">ISSUER-CONFIRMED</p>
+            <h2 id="issuer-verified-heading">Verified with issuer</h2>
+          </div>
+          <span id="issuer-verified-total" class="badge badge-verified">0</span>
+        </div>
+        <p id="issuer-verified-empty" class="public-profile-empty" hidden>
+          No issuer-verified certificates to display yet.
+        </p>
+        <div id="issuer-verified-list" class="public-certificate-list"></div>
+      </section>
+
+      <section class="card public-profile-section" aria-labelledby="self-declared-heading">
+        <div class="public-profile-section-heading">
+          <div>
+            <p class="public-profile-eyebrow">NOT ISSUER-VERIFIED</p>
+            <h2 id="self-declared-heading">Self-declared (not issuer-verified)</h2>
+          </div>
+          <span id="self-declared-total" class="badge badge-accent">0</span>
+        </div>
+        <p id="self-declared-empty" class="public-profile-empty" hidden>
+          No self-declared certificates to display.
+        </p>
+        <div id="self-declared-list" class="public-certificate-list"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script src="js/public-profile.js?v=1"></script>
+</body>
+</html>

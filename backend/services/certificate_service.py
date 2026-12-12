@@ -397,8 +397,15 @@ def delete_owned_certificate(
         resolved_file = stored_path.resolve()
         if resolved_file.is_relative_to(upload_dir) and resolved_file.is_file():
             resolved_file.unlink(missing_ok=True)
-    except OSError:
-        pass
+    except OSError as exc:
+        logger.exception(
+            "Certificate file cleanup failed after record deletion certificate_id=%s",
+            certificate_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Certificate was deleted, but its uploaded file could not be removed.",
+        ) from exc
 
 
 def reindex_verified_certificates(

@@ -22,7 +22,11 @@ VALID_PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
 def lifecycle_env(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> Generator[tuple[TestClient, sessionmaker[Session], list[tuple[str, int]]], None, None]:
+) -> Generator[
+    tuple[TestClient, sessionmaker[Session], list[tuple[str, int]], set[int], Path],
+    None,
+    None,
+]:
     """Provide isolated DB, upload dir, TestClient, and mocked vector-service call log."""
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
@@ -32,12 +36,15 @@ def lifecycle_env(
     monkeypatch.setenv("UPLOAD_DIR", str(upload_dir))
 
     vector_calls: list[tuple[str, int]] = []
+    vector_entries: set[int] = set()
 
     def fake_upsert(cert: Certificate, **_kwargs) -> None:
         vector_calls.append(("upsert", cert.id))
+        vector_entries.add(cert.id)
 
     def fake_delete(cert_id: int, **_kwargs) -> None:
         vector_calls.append(("delete", cert_id))
+        vector_entries.discard(cert_id)
 
     monkeypatch.setattr(certificate_service, "upsert_certificate_embedding", fake_upsert)
     monkeypatch.setattr(certificate_service, "delete_certificate_embedding", fake_delete)
@@ -64,7 +71,7 @@ def lifecycle_env(
     app.dependency_overrides[get_db] = override_get_db
     try:
         with TestClient(app) as client:
-            yield client, testing_session_local, vector_calls
+            yield client, testing_session_local, vector_calls, vector_entries, upload_dir
     finally:
         app.dependency_overrides.clear()
         test_engine.dispose()
@@ -90,10 +97,12 @@ def _create_user_and_upload(client: TestClient, email: str = "ada@example.com") 
 
 
 def test_upload_pending_does_not_index_and_approve_reject_delete_sync_vector(
-    lifecycle_env: tuple[TestClient, sessionmaker[Session], list[tuple[str, int]]],
+    lifecycle_env: tuple[
+        TestClient, sessionmaker[Session], list[tuple[str, int]], set[int], Path
+    ],
 ) -> None:
     """Pending uploads are not indexed; approve upserts; reject and delete remove from vector DB."""
-    client, _, vector_calls = lifecycle_env
+    client, session_factory, vector_calls, vector_entries, _upload_dir = lifecycle_env
     token, cert_id = _create_user_and_upload(client)
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -112,6 +121,7 @@ def test_upload_pending_does_not_index_and_approve_reject_delete_sync_vector(
     )
     assert approve_res.status_code == 200
     assert vector_calls == [("upsert", cert_id)]
+    assert cert_id in vector_entries
 
     # Reject -> triggers delete
     reject_res = client.put(
@@ -125,19 +135,32 @@ def test_upload_pending_does_not_index_and_approve_reject_delete_sync_vector(
     )
     assert reject_res.status_code == 200
     assert vector_calls == [("upsert", cert_id), ("delete", cert_id)]
+    assert cert_id not in vector_entries
 
     # Delete -> triggers delete
+    with session_factory() as db:
+        certificate = db.get(Certificate, cert_id)
+        assert certificate is not None
+        stored_file = Path(certificate.file_path)
+        assert stored_file.is_file()
+
     del_res = client.delete(f"/api/certificates/{cert_id}", headers=headers)
     assert del_res.status_code == 200
     assert vector_calls == [("upsert", cert_id), ("delete", cert_id), ("delete", cert_id)]
+    assert not stored_file.exists()
+    assert cert_id not in vector_entries
+    with session_factory() as db:
+        assert db.get(Certificate, cert_id) is None
 
 
 def test_vector_error_rolls_back_sqlite_on_review_and_delete(
-    lifecycle_env: tuple[TestClient, sessionmaker[Session], list[tuple[str, int]]],
+    lifecycle_env: tuple[
+        TestClient, sessionmaker[Session], list[tuple[str, int]], set[int], Path
+    ],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """If ChromaDB fails during review, SQLite still commits; delete still rolls back and returns 503."""
-    client, session_factory, _ = lifecycle_env
+    client, session_factory, *_ = lifecycle_env
     token, cert_id = _create_user_and_upload(client)
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -190,10 +213,12 @@ def test_vector_error_rolls_back_sqlite_on_review_and_delete(
 
 
 def test_reindex_verified_certificates_indexes_only_verified(
-    lifecycle_env: tuple[TestClient, sessionmaker[Session], list[tuple[str, int]]],
+    lifecycle_env: tuple[
+        TestClient, sessionmaker[Session], list[tuple[str, int]], set[int], Path
+    ],
 ) -> None:
     """reindex_verified_certificates should index only verified rows."""
-    _, session_factory, vector_calls = lifecycle_env
+    _, session_factory, vector_calls, vector_entries, _upload_dir = lifecycle_env
 
     with session_factory() as db:
         user = User(full_name="Ada", email="reindex@example.com", password_hash="hash")
@@ -229,4 +254,5 @@ def test_reindex_verified_certificates_indexes_only_verified(
         result = reindex_verified_certificates(db, user_id=user.id)
         assert result == {"indexed_count": 1}
         assert vector_calls == [("upsert", c1.id)]
+        assert vector_entries == {c1.id}
 

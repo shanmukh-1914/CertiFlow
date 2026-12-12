@@ -46,6 +46,7 @@
         method: options.method || "GET",
         headers,
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: options.signal,
       });
     } catch (networkError) {
       console.error("[CertiFlowAPI] Network error for", options.method || "GET", url, networkError);
@@ -100,6 +101,71 @@
         method: "GET",
         token,
       });
+    },
+    getMyPublicProfile(token) {
+      return apiRequest("/api/profile/me", {
+        method: "GET",
+        token,
+      });
+    },
+    updateMyPublicProfile(token, profilePublic) {
+      return apiRequest("/api/profile/me", {
+        method: "PATCH",
+        token,
+        body: { profile_public: profilePublic },
+      });
+    },
+    regenerateMyPublicProfileLink(token) {
+      return apiRequest("/api/profile/me/regenerate-link", {
+        method: "POST",
+        token,
+      });
+    },
+    async fetchMyProfileAsset(token, asset) {
+      if (asset !== "card.png" && asset !== "qr.png") {
+        throw new Error("Unsupported profile download.");
+      }
+      const baseUrl = window.CertiFlowConfig.API_BASE_URL;
+      const url = `${baseUrl}/api/profile/me/${asset}`;
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+      let response;
+      try {
+        response = await fetch(url, { method: "GET", headers });
+      } catch (networkError) {
+        console.error("[CertiFlowAPI] Profile asset fetch network error for", url, networkError);
+        const error = new Error(
+          "Unable to reach the CertiFlow API server. Verify the backend is running."
+        );
+        error.status = 0;
+        error.url = url;
+        error.cause = networkError;
+        throw error;
+      }
+
+      if (!response.ok) {
+        let payload = null;
+        const contentType = response.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          try {
+            payload = await response.json();
+          } catch (_parseError) {
+            payload = null;
+          }
+        }
+        const error = new Error(
+          extractApiErrorMessage(payload, `Profile download failed with status ${response.status}.`)
+        );
+        error.status = response.status;
+        throw error;
+      }
+
+      return {
+        blob: await response.blob(),
+        filename:
+          (response.headers.get("content-disposition") || "").match(/filename="([^"]+)"/i)?.[1] ||
+          `certiflow-${asset}`,
+      };
     },
     requestPasswordReset(email) {
       return apiRequest("/api/auth/forgot-password", {
@@ -231,10 +297,11 @@
         },
       });
     },
-    getAuthenticity(token, certificateId) {
+    getAuthenticity(token, certificateId, options = {}) {
       return apiRequest(`/api/certificates/${certificateId}/authenticity`, {
         method: "GET",
         token,
+        signal: options.signal,
       });
     },
     getAuthenticityHistory(token, certificateId) {

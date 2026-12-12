@@ -28,6 +28,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const authenticityVerificationLink = document.getElementById("authenticity-verification-link");
   const authenticityComparisonBody = document.getElementById("authenticity-comparison-body");
   const authenticitySignals = document.getElementById("authenticity-signals");
+  const authenticityDebugContent = document.getElementById("authenticity-debug-content");
   const authenticityVerifyForm = document.getElementById("authenticity-verify-form");
   const authenticityCredentialInput = document.getElementById("authenticity-credential-id");
   const authenticityUrlInput = document.getElementById("authenticity-verification-url");
@@ -179,7 +180,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       ? check.status
       : check.verdict || check.status;
     setAuthenticityBadges(displayedVerdict);
-    authenticitySummary.textContent = check.summary || "No summary is available.";
+    authenticitySummary.textContent = check.status === "failed"
+      ? `Check failed: ${check.error || check.summary || "Unknown error."}`
+      : check.summary || "No summary is available.";
 
     const confidence = Number(check.confidence);
     authenticityConfidence.textContent = Number.isFinite(confidence)
@@ -214,11 +217,77 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     renderAuthenticityComparison(check.field_comparison);
     renderAuthenticitySignals(check.signals);
+    renderAuthenticityDebug(check.debug_details);
     if (check.status === "failed" && check.error) {
       setAlert(authenticityPanelAlert, "error", check.error);
     } else {
       setAlert(authenticityPanelAlert, "", "");
     }
+  }
+
+  function renderAuthenticityDebug(debugDetails) {
+    if (!authenticityDebugContent) {
+      return;
+    }
+    authenticityDebugContent.textContent = "";
+    const details = debugDetails && typeof debugDetails === "object"
+      ? debugDetails
+      : {};
+
+    function appendValue(label, value, parent = authenticityDebugContent) {
+      const row = document.createElement("p");
+      const key = document.createElement("strong");
+      key.textContent = `${label}: `;
+      const content = document.createElement("span");
+      content.textContent = displayValue(value);
+      row.append(key, content);
+      parent.appendChild(row);
+    }
+
+    appendValue("Adapter", details.adapter || "No adapter selected");
+    appendValue("Credential ID source", details.credential_id_source || "Not recorded");
+    appendValue("Verification URL source", details.verification_url_source || "Not recorded");
+
+    const fetches = Array.isArray(details.fetches) ? details.fetches : [];
+    if (fetches.length === 0) {
+      appendValue("HTTP requests", "No issuer request was recorded");
+    } else {
+      fetches.forEach((fetch, index) => {
+        const section = document.createElement("section");
+        section.className = "authenticity-history-item";
+        const heading = document.createElement("h5");
+        heading.textContent = `Issuer request ${index + 1}`;
+        section.appendChild(heading);
+        appendValue("Requested URL", fetch && fetch.requested_url, section);
+        appendValue("Final URL", fetch && fetch.final_url, section);
+        appendValue("HTTP status", fetch && fetch.http_status, section);
+        if (fetch && fetch.error) {
+          appendValue("Fetch error", fetch.error, section);
+        }
+        authenticityDebugContent.appendChild(section);
+      });
+    }
+
+    const issuerFields = details.issuer_fields && typeof details.issuer_fields === "object"
+      ? details.issuer_fields
+      : {};
+    appendValue("Issuer fields", Object.keys(issuerFields).length
+      ? Object.entries(issuerFields)
+        .map(([key, value]) => `${formatDetailLabel(key)}: ${displayValue(value)}`)
+        .join(" | ")
+      : "None found");
+
+    const comparisons = details.comparisons && typeof details.comparisons === "object"
+      ? details.comparisons
+      : {};
+    Object.entries(comparisons).forEach(([field, result]) => {
+      const score = Number(result && result.score);
+      const scoreText = Number.isFinite(score) ? score.toFixed(3) : "—";
+      appendValue(
+        `${formatDetailLabel(field)} comparison`,
+        `${displayValue(result && result.match_level)} (score ${scoreText})`
+      );
+    });
   }
 
   function sleep(milliseconds) {
@@ -227,20 +296,35 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   async function pollAuthenticity(check) {
     let current = check;
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      if (!current || !["queued", "running"].includes(current.status)) {
-        return current;
+    const deadline = Date.now() + 60000;
+    while (current && ["queued", "running"].includes(current.status) && Date.now() < deadline) {
+      await sleep(Math.min(3000, deadline - Date.now()));
+      if (Date.now() >= deadline) {
+        break;
       }
-      await sleep(3000);
+      const controller = new AbortController();
+      const timeout = window.setTimeout(
+        () => controller.abort(),
+        Math.max(1, deadline - Date.now())
+      );
       try {
-        current = await window.CertiFlowAPI.getAuthenticity(token, activeCert.id);
+        current = await window.CertiFlowAPI.getAuthenticity(
+          token,
+          activeCert.id,
+          { signal: controller.signal }
+        );
         renderAuthenticityCheck(current);
       } catch (error) {
+        if (controller.signal.aborted) {
+          break;
+        }
         if (handleUnauthorized(error)) {
           return null;
         }
         setAlert(authenticityPanelAlert, "error", error.message || "Unable to refresh authenticity status.");
         return null;
+      } finally {
+        window.clearTimeout(timeout);
       }
     }
     if (current && ["queued", "running"].includes(current.status)) {
@@ -339,7 +423,9 @@ document.addEventListener("DOMContentLoaded", async () => {
           checked.textContent = displayValue(check.checked_at);
           header.appendChild(checked);
           const summary = document.createElement("p");
-          summary.textContent = displayValue(check.summary);
+          summary.textContent = check.status === "failed"
+            ? `Check failed: ${check.error || check.summary || "Unknown error."}`
+            : displayValue(check.summary);
           item.appendChild(header);
           item.appendChild(summary);
           authenticityHistoryContent.appendChild(item);

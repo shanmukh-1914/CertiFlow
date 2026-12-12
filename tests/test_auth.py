@@ -107,6 +107,22 @@ def test_register_user_success(
         assert stored_user.password_hash.startswith("$argon2")
 
 
+def test_register_rejects_password_missing_strength_requirements(
+    auth_client: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, session_factory = auth_client
+
+    response = _register_user(
+        client,
+        email="weak-password@example.com",
+        password="lowercase123",
+    )
+
+    assert response.status_code == 422
+    with session_factory() as db:
+        assert db.scalar(select(User).where(User.email == "weak-password@example.com")) is None
+
+
 def test_register_duplicate_email_fails(
     auth_client: tuple[TestClient, sessionmaker[Session]],
 ) -> None:
@@ -248,7 +264,7 @@ def test_cors_preflight_allows_frontend_origin(
         },
     )
     assert preflight.status_code == 200
-    assert preflight.headers.get("access-control-allow-origin") == "*"
+    assert preflight.headers.get("access-control-allow-origin") == "http://127.0.0.1:5500"
 
 
 def test_change_password_requires_authentication(

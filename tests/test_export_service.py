@@ -17,6 +17,7 @@ from backend.services.export_service import (
     EXPORT_HEADERS,
     generate_csv,
     generate_pdf,
+    generate_single_certificate_pdf,
     generate_xlsx,
     get_filtered_certificates,
 )
@@ -171,4 +172,26 @@ def test_generate_pdf_returns_valid_non_empty_pdf_and_handles_empty(
     assert generate_csv([]).decode("utf-8-sig").splitlines() == [",".join(EXPORT_HEADERS)]
     empty_wb = load_workbook(io.BytesIO(generate_xlsx([])))
     assert empty_wb["Certificates"].max_row == 2
+
+
+def test_pdf_exports_escape_markup_in_certificate_fields(
+    export_db: tuple[Session, int, int],
+) -> None:
+    db, user_a_id, _ = export_db
+    certificate = Certificate(
+        user_id=user_a_id,
+        person_name="Alice",
+        certificate_title="<script>alert(1)</script>",
+        custom_display_name="<script>alert(1)</script>",
+        file_path="backend/uploads/markup.pdf",
+        verification_status="verified",
+    )
+
+    report_pdf = generate_pdf([certificate])
+    single_pdf = generate_single_certificate_pdf(certificate)
+
+    assert report_pdf.startswith(b"%PDF-")
+    assert single_pdf.startswith(b"%PDF-")
+    assert len(report_pdf) > 500
+    assert len(single_pdf) > 500
 

@@ -3,9 +3,10 @@
 import csv
 import io
 from collections.abc import Generator
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
+import fitz
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
@@ -176,4 +177,111 @@ def test_export_empty_results_and_invalid_sort_422(
     assert client.get("/api/certificates/export/csv?sort=random", headers=headers).status_code == 422
     assert client.get("/api/certificates/export/xlsx?sort=random", headers=headers).status_code == 422
     assert client.get("/api/certificates/export/pdf?sort=random", headers=headers).status_code == 422
+
+
+def _export_text(fmt: str, content: bytes) -> str:
+    if fmt == "csv":
+        rows = csv.reader(io.StringIO(content.decode("utf-8-sig")))
+        return "\n".join(" ".join(row) for row in rows)
+    if fmt == "xlsx":
+        workbook = load_workbook(io.BytesIO(content), read_only=True)
+        try:
+            return "\n".join(
+                " ".join(str(value) for value in row if value is not None)
+                for row in workbook.active.iter_rows(values_only=True)
+            )
+        finally:
+            workbook.close()
+    with fitz.open(stream=content, filetype="pdf") as document:
+        return "\n".join(page.get_text() for page in document)
+
+
+def test_each_export_format_returns_filtered_content_for_every_filter(
+    export_api_env: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, session_factory = export_api_env
+    user_id, token = _create_user_and_token(client, "Alice", "filter-exports@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with session_factory() as db:
+        certificates = [
+            Certificate(
+                user_id=user_id,
+                person_name="Alice",
+                certificate_title="Python Workshop",
+                organizer="Google",
+                category="Workshop",
+                file_path="uploads/workshop.pdf",
+                verification_status="verified",
+                created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            ),
+            Certificate(
+                user_id=user_id,
+                person_name="Alice",
+                certificate_title="Pending FDP",
+                organizer="IEEE",
+                category="FDP",
+                file_path="uploads/fdp.pdf",
+                verification_status="pending",
+                created_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+            ),
+            Certificate(
+                user_id=user_id,
+                person_name="Alice",
+                certificate_title="Rejected Cloud Bootcamp",
+                organizer="Coursera",
+                category="Bootcamp",
+                file_path="uploads/bootcamp.pdf",
+                verification_status="rejected",
+                created_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
+            ),
+        ]
+        db.add_all(certificates)
+        db.commit()
+        for certificate in certificates:
+            db.refresh(certificate)
+        verified_id = certificates[0].id
+
+    filters = [
+        ("status", "status=verified", "Python Workshop", ("Pending FDP", "Rejected Cloud Bootcamp")),
+        ("category", "category=FDP", "Pending FDP", ("Python Workshop", "Rejected Cloud Bootcamp")),
+        ("search", "search=Coursera", "Rejected Cloud Bootcamp", ("Python Workshop", "Pending FDP")),
+        ("sort", "sort=oldest", "Python Workshop", ()),
+        (
+            "single certificate",
+            f"certificate_id={verified_id}",
+            "Python Workshop",
+            ("Pending FDP", "Rejected Cloud Bootcamp"),
+        ),
+    ]
+    formats = {
+        "csv": "text/csv",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pdf": "application/pdf",
+    }
+
+    for fmt, expected_content_type in formats.items():
+        for filter_name, query, expected_title, excluded_titles in filters:
+            response = client.get(
+                f"/api/certificates/export/{fmt}?{query}",
+                headers=headers,
+            )
+            assert response.status_code == 200, (fmt, filter_name, response.text)
+            if fmt == "csv":
+                assert response.headers["content-type"].startswith(expected_content_type)
+            else:
+                assert response.headers["content-type"] == expected_content_type
+            assert response.content
+
+            exported_text = _export_text(fmt, response.content)
+            assert expected_title in exported_text, (fmt, filter_name, exported_text)
+            for excluded_title in excluded_titles:
+                assert excluded_title not in exported_text, (
+                    fmt,
+                    filter_name,
+                    exported_text,
+                )
+            if filter_name == "sort":
+                assert exported_text.index("Python Workshop") < exported_text.index("Pending FDP")
+                assert exported_text.index("Pending FDP") < exported_text.index("Rejected Cloud Bootcamp")
 

@@ -4,8 +4,6 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
-from rapidfuzz import fuzz
-
 from backend.schemas import AuthenticityVerdict
 from backend.services.authenticity.evidence_extractor import CertificateEvidence
 from backend.services.authenticity.issuers.base import (
@@ -13,6 +11,7 @@ from backend.services.authenticity.issuers.base import (
     IssuerUnavailableError,
 )
 from backend.services.authenticity.issuers.registry import get_allowlisted_hosts
+from backend.services.authenticity.issuers.registry import is_known_issuer_lookalike
 
 _AUTHENTIC_LEVELS = {"match", "probable_match", "exact", "normalized"}
 _LIKELY_FAKE_CONFIDENCE = 0.95
@@ -66,38 +65,6 @@ def _record_is_from_allowlisted_issuer(record: IssuerRecord | None) -> bool:
     return parsed.scheme.casefold() == "https" and host in get_allowlisted_hosts()
 
 
-def _known_issuer_lookalike(urls: list[str]) -> bool:
-    known_brands = (
-        "coursera",
-        "credly",
-        "udemy",
-        "nptel",
-        "microsoft",
-        "google",
-        "accredible",
-        "linkedin",
-    )
-    allowed_hosts = get_allowlisted_hosts()
-    for url in urls:
-        try:
-            parsed = urlsplit(url)
-        except ValueError:
-            continue
-        host = (parsed.hostname or "").casefold().rstrip(".")
-        if not host or host in allowed_hosts:
-            continue
-        labels = host.split(".")
-        for brand in known_brands:
-            if any(
-                label == brand or fuzz.ratio(label, brand) >= 82
-                for label in labels
-            ):
-                return True
-            if brand in host:
-                return True
-    return False
-
-
 def _evidence_urls(evidence: object) -> list[str]:
     urls = _value(evidence, "urls", [])
     result = [str(url) for url in urls if isinstance(url, str)] if urls else []
@@ -136,6 +103,7 @@ def _mismatch_fields(comparison: Mapping[str, Any]) -> list[str]:
     field_names = {
         "person_name": "holder name",
         "certificate_title": "certificate title",
+        "issuer_org": "issuer organization",
         "issue_date": "issue date",
         "expiry_date": "expiry date",
         "credential_id": "credential ID",
@@ -197,17 +165,7 @@ def decide(
 
     signature_present = bool(_value(signature, "present", False))
     signature_intact = bool(_value(signature, "intact", False))
-    signature_trusted = bool(_value(signature, "trusted", False))
-    holder_match = _comparison_level(comparison, "person_name") in _AUTHENTIC_LEVELS
     owner_match = owner_level in _AUTHENTIC_LEVELS
-
-    if signature_present and signature_intact and signature_trusted and holder_match and owner_match:
-        return (
-            "authentic",
-            0.99,
-            "pdf_signature",
-            "A trusted digital signature is intact, and the certificate holder matches the printed and account names.",
-        )
 
     if signature_present and not signature_intact:
         return (
@@ -237,6 +195,7 @@ def decide(
                 for key in (
                     "person_name",
                     "certificate_title",
+                    "issuer_org",
                     "issue_date",
                     "expiry_date",
                     "credential_id",
@@ -266,10 +225,21 @@ def decide(
             _comparison_level(comparison, key) in _AUTHENTIC_LEVELS
             for key in required_fields
         )
-        if required_fields_match and owner_match:
+        certificate_issuer = _value(comparison.get("issuer_org"), "certificate_value")
+        issuer_matches = (
+            not certificate_issuer
+            or _comparison_level(comparison, "issuer_org") in _AUTHENTIC_LEVELS
+        )
+        if required_fields_match and owner_match and issuer_matches:
             confidence = min(
                 0.97,
-                0.78 + 0.19 * _score_average(comparison, required_fields),
+                0.78
+                + 0.19
+                * _score_average(
+                    comparison,
+                    required_fields
+                    + (("issuer_org",) if certificate_issuer else ()),
+                ),
             )
             issuer_name = issuer_record.issuer_org or "The issuer"
             credential_id = (
@@ -303,7 +273,7 @@ def decide(
     has_lookalike_signal = any(
         signal["code"] == "verification_url_not_official" for signal in signal_list
     )
-    if has_lookalike_signal and _known_issuer_lookalike(urls):
+    if has_lookalike_signal and any(is_known_issuer_lookalike(url) for url in urls):
         return (
             "likely_fake",
             0.92,
@@ -318,22 +288,15 @@ def decide(
     warning_signals = [
         signal for signal in signal_list if signal["severity"] == "warning"
     ]
-    if critical_signals and not has_issuer_confirmation:
+    if (critical_signals or warning_signals) and not has_issuer_confirmation:
         return (
             "suspicious",
-            0.75,
+            0.75 if critical_signals else 0.60,
             "forensics_only",
-            "Critical warning signals were found, but no official issuer record or trusted signature confirmed the credential.",
+            "Warning signals were found, but no official issuer record confirmed the credential.",
         )
 
     if issuer_found:
-        if warning_signals or signal_list:
-            return (
-                "suspicious",
-                0.65,
-                _issuer_method(issuer_record),
-                "An official issuer record was found, but one or more required fields could not be matched reliably.",
-            )
         return (
             "unverifiable",
             0.35,
@@ -341,12 +304,9 @@ def decide(
             "An official issuer record was read, but there was not enough matching field data to confirm this certificate.",
         )
 
-    if warning_signals:
-        summary = (
-            "Issuer verification was unavailable or unknown, and warning signals were found; "
-            "no authenticity conclusion can be made."
-        )
-        confidence = 0.60
+    if any(signal["code"] == "issuer_not_supported" for signal in signal_list):
+        summary = "Issuer not supported yet; no supported issuer record can confirm this certificate."
+        confidence = 0.25
     elif isinstance(issuer_result, IssuerUnavailableError):
         summary = (
             "The issuer verification page could not be read, so this certificate could not be verified."
@@ -372,6 +332,7 @@ def decide(
         signal["code"]
         not in {
             "unknown_issuer_domain",
+            "issuer_not_supported",
             "issuer_unavailable",
             "issuer_lookup_unavailable",
         }
@@ -384,4 +345,4 @@ def decide(
         if signature_present
         else "none"
     )
-    return "suspicious" if warning_signals else "unverifiable", confidence, method, summary
+    return "unverifiable", confidence, method, summary

@@ -90,6 +90,9 @@ def _create_queued_authenticity_check(
         checked_at=utc_now(),
     )
     db.add(check)
+    certificate = db.get(Certificate, certificate_id)
+    if certificate is not None:
+        certificate.authenticity_verdict = check.status
     db.commit()
     db.refresh(check)
     return check

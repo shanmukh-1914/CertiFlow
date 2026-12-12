@@ -1,13 +1,14 @@
 """Extract credential identifiers, verification URLs, QR payloads, and PDF signals."""
 
 import io
+import json
 import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeVar
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from PIL import Image, UnidentifiedImageError
 
@@ -32,6 +33,27 @@ _COURSERA_ID = re.compile(
 )
 _URL_START = re.compile(r"https?\s*:\s*/\s*/|www\s*\.", flags=re.IGNORECASE)
 _URL_ENDING_PUNCTUATION = ".,;:!?)]}>\"'"
+_TRACKING_QUERY_KEYS = {
+    "_ga",
+    "_gl",
+    "dclid",
+    "fbclid",
+    "gclid",
+    "gclsrc",
+    "igshid",
+    "mc_cid",
+    "mc_eid",
+    "mkt_tok",
+    "msclkid",
+    "ref_src",
+    "trackingid",
+    "trk",
+    "ttclid",
+    "vero_id",
+    "vero_conv",
+    "twclid",
+    "yclid",
+}
 _Item = TypeVar("_Item")
 
 
@@ -44,12 +66,21 @@ class CredentialIdCandidate:
     source: str
 
 
+@dataclass(frozen=True)
+class URLCandidate:
+    """Verification URL observed in a specific certificate evidence source."""
+
+    url: str
+    source: str
+
+
 @dataclass
 class CertificateEvidence:
     """Normalized evidence extracted from a certificate upload."""
 
     credential_ids: list[CredentialIdCandidate] = field(default_factory=list)
     urls: list[str] = field(default_factory=list)
+    url_candidates: list[URLCandidate] = field(default_factory=list)
     qr_payloads: list[str] = field(default_factory=list)
     pdf_metadata: dict[str, object] | None = None
     has_signature_fields: bool = False
@@ -59,7 +90,7 @@ class CertificateEvidence:
 
 
 def _normalize_url(raw_url: str) -> str | None:
-    """Normalize URL whitespace and punctuation while rejecting non-HTTP schemes."""
+    """Normalize a verification URL and remove common tracking parameters."""
     candidate = re.sub(r"\s+", "", raw_url).rstrip(_URL_ENDING_PUNCTUATION)
     if candidate[:4].lower() == "www.":
         candidate = "https://" + candidate
@@ -80,7 +111,22 @@ def _normalize_url(raw_url: str) -> str | None:
 
     host = f"[{normalized_host}]" if ":" in normalized_host else normalized_host
     netloc = f"{host}:{port}" if port is not None else host
-    return urlunsplit((parsed.scheme.lower(), netloc, parsed.path, parsed.query, ""))
+    query = urlencode(
+        [
+            (key, value)
+            for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+            if not key.casefold().startswith("utm_")
+            and key.casefold() not in _TRACKING_QUERY_KEYS
+        ],
+        doseq=True,
+    )
+    path = parsed.path.rstrip("/")
+    return urlunsplit(("https", netloc, path, query, ""))
+
+
+def normalize_verification_url(value: str) -> str | None:
+    """Normalize a user-provided verification URL using the evidence URL rules."""
+    return _normalize_url(value)
 
 
 def _extract_urls(text: str) -> list[str]:
@@ -140,6 +186,28 @@ def _extract_credential_ids(text: str, source: str) -> list[CredentialIdCandidat
                 )
             )
 
+    return _deduplicate(
+        candidates,
+        key=lambda item: (item.value.casefold(), item.source.casefold()),
+    )
+
+
+def _extract_qr_credential_ids(payload: str) -> list[CredentialIdCandidate]:
+    """Extract credential identifiers encoded directly in a QR payload."""
+    candidates = _extract_credential_ids(payload, "qr_code")
+    try:
+        decoded = json.loads(payload)
+    except (json.JSONDecodeError, TypeError):
+        decoded = None
+    if isinstance(decoded, dict):
+        for key in ("credential_id", "credentialId", "credentialID", "id"):
+            value = decoded.get(key)
+            if isinstance(value, str) and value.strip():
+                candidates.append(
+                    CredentialIdCandidate("QR credential ID", value.strip(), "qr_code")
+                )
+    elif re.fullmatch(r"[A-Z0-9][A-Z0-9._/-]{2,99}", payload, re.IGNORECASE):
+        candidates.append(CredentialIdCandidate("QR credential ID", payload, "qr_code"))
     return _deduplicate(
         candidates,
         key=lambda item: (item.value.casefold(), item.source.casefold()),
@@ -245,10 +313,14 @@ def extract_evidence(
         ocr_text=ocr_text or "",
     )
     urls: list[str] = []
+    url_candidates: list[URLCandidate] = []
 
     if media_type.split(";", maxsplit=1)[0].strip().lower() == "application/pdf":
         pdf_urls, pdf_qr_payloads, pdf_metadata, has_signatures, pdf_text = _extract_pdf_evidence(path)
         urls.extend(pdf_urls)
+        url_candidates.extend(
+            URLCandidate(url=url, source="pdf_annotation") for url in pdf_urls
+        )
         evidence.qr_payloads.extend(pdf_qr_payloads)
         evidence.pdf_metadata = pdf_metadata
         evidence.has_signature_fields = has_signatures
@@ -263,7 +335,18 @@ def extract_evidence(
 
     for source, text in text_sources:
         evidence.credential_ids.extend(_extract_credential_ids(text, source))
-        urls.extend(_extract_urls(text))
+        extracted_urls = _extract_urls(text)
+        urls.extend(extracted_urls)
+        url_candidates.extend(
+            URLCandidate(url=url, source=source) for url in extracted_urls
+        )
+
+    for payload in evidence.qr_payloads:
+        evidence.credential_ids.extend(_extract_qr_credential_ids(payload))
+        normalized = _normalize_url(payload)
+        if normalized:
+            urls.append(normalized)
+            url_candidates.append(URLCandidate(url=normalized, source="qr_code"))
 
     evidence.credential_ids = _deduplicate(
         evidence.credential_ids,
@@ -273,13 +356,12 @@ def extract_evidence(
         urls,
         key=lambda value: value,
     )
+    evidence.url_candidates = _deduplicate(
+        url_candidates,
+        key=lambda item: (item.url, item.source),
+    )
     evidence.qr_payloads = _deduplicate(
         [payload.strip() for payload in evidence.qr_payloads if payload.strip()],
         key=lambda value: value,
-    )
-    evidence.urls.extend(
-        normalized
-        for payload in evidence.qr_payloads
-        if (normalized := _normalize_url(payload)) and normalized not in evidence.urls
     )
     return evidence

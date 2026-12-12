@@ -162,6 +162,14 @@ def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
+def generate_unique_public_slug(db: Session) -> str:
+    """Generate an unused 12-character URL-safe profile slug."""
+    while True:
+        slug = secrets.token_urlsafe(9)
+        if db.scalar(select(User.id).where(User.public_slug == slug)) is None:
+            return slug
+
+
 def hash_password(plain_password: str) -> str:
     """Hash a plain-text password or secret using Argon2id."""
     return _password_hasher.hash(plain_password)
@@ -233,6 +241,7 @@ def register_user(db: Session, full_name: str, email: str, password: str) -> Use
         full_name=full_name.strip(),
         email=normalized_email,
         password_hash=hash_password(password),
+        public_slug=generate_unique_public_slug(db),
     )
     db.add(user)
     try:

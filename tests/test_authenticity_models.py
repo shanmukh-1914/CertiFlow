@@ -64,8 +64,52 @@ def test_safe_migrations_add_authenticity_columns_to_existing_database(tmp_path:
             index["name"] for index in inspector.get_indexes("certificates")
         }
         assert "certificate_authenticity_checks" in inspector.get_table_names()
+        assert "debug_details" in {
+            column["name"]
+            for column in inspector.get_columns("certificate_authenticity_checks")
+        }
 
         init_db(test_engine)
+    finally:
+        test_engine.dispose()
+
+
+def test_safe_migration_adds_debug_details_to_existing_check_table(tmp_path: Path) -> None:
+    test_engine = create_db_engine(
+        f"sqlite:///{(tmp_path / 'old_authenticity_checks.db').as_posix()}",
+        echo=False,
+    )
+    try:
+        with test_engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE TABLE certificate_authenticity_checks ("
+                    "id INTEGER PRIMARY KEY, "
+                    "certificate_id INTEGER NOT NULL, "
+                    "verdict VARCHAR(30) NOT NULL, "
+                    "confidence FLOAT NOT NULL, "
+                    "method VARCHAR(50) NOT NULL, "
+                    "issuer_key VARCHAR(50), "
+                    "credential_id VARCHAR(255), "
+                    "verification_url VARCHAR(1000), "
+                    "issuer_record JSON, "
+                    "field_comparison JSON, "
+                    "signals JSON, "
+                    "summary TEXT NOT NULL, "
+                    "status VARCHAR(20) NOT NULL, "
+                    "error TEXT, "
+                    "checked_at DATETIME NOT NULL)"
+                )
+            )
+
+        init_db(test_engine)
+
+        assert "debug_details" in {
+            column["name"]
+            for column in inspect(test_engine).get_columns(
+                "certificate_authenticity_checks"
+            )
+        }
     finally:
         test_engine.dispose()
 
@@ -161,6 +205,10 @@ def test_authenticity_schemas_serialize_nested_evidence() -> None:
                 "score": 1.0,
             }
         },
+        debug_details={
+            "adapter": "credly",
+            "fetches": [{"requested_url": "https://www.credly.com/badges/123", "http_status": 200}],
+        },
         signals=[
             {
                 "code": "issuer_record_match",
@@ -177,5 +225,6 @@ def test_authenticity_schemas_serialize_nested_evidence() -> None:
 
     assert serialized["verdict"] == "authentic"
     assert serialized["field_comparison"]["person_name"]["score"] == 1.0
+    assert serialized["debug_details"]["fetches"][0]["http_status"] == 200
     assert serialized["signals"][0]["severity"] == "info"
     assert serialized["checked_at"] == "2026-12-11T00:00:00Z"

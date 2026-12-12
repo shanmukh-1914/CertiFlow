@@ -62,6 +62,181 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
+  const publicProfileAlert = document.getElementById("public-profile-alert");
+  const profileLinkInput = document.getElementById("public-profile-link");
+  const profileCardPreview = document.getElementById("profile-card-preview");
+  const profileVisibility = document.getElementById("public-profile-visibility");
+  const profileVisibilityButton = document.getElementById("toggle-profile-visibility");
+  let publicProfile = null;
+  let profileCardObjectUrl = null;
+
+  function showPublicProfileAlert(type, message) {
+    if (!publicProfileAlert) return;
+    publicProfileAlert.className = message ? `alert alert-${type}` : "alert hidden";
+    publicProfileAlert.textContent = message || "";
+  }
+
+  function handlePublicProfileError(err) {
+    if (err && err.status === 401) {
+      window.CertiFlowAuth.clearAuth();
+      window.location.href = "login.html";
+      return true;
+    }
+    showPublicProfileAlert(
+      "error",
+      (err && err.message) || "Unable to load public profile settings."
+    );
+    return false;
+  }
+
+  function renderPublicProfile(profile) {
+    publicProfile = profile;
+    if (profileLinkInput) profileLinkInput.value = profile.profile_url;
+    const authenticCount = document.getElementById("issuer-verified-count");
+    const selfDeclaredCount = document.getElementById("self-declared-count");
+    if (authenticCount) authenticCount.textContent = String(profile.authentic_count);
+    if (selfDeclaredCount) selfDeclaredCount.textContent = String(profile.self_declared_count);
+    if (profileVisibility) {
+      profileVisibility.textContent = profile.profile_public ? "Public" : "Private";
+      profileVisibility.className = `badge ${
+        profile.profile_public ? "badge-verified" : "badge-accent"
+      }`;
+    }
+    if (profileVisibilityButton) {
+      profileVisibilityButton.textContent = profile.profile_public
+        ? "Make profile private"
+        : "Make profile public";
+      profileVisibilityButton.setAttribute("aria-pressed", String(profile.profile_public));
+    }
+  }
+
+  async function loadProfileCardPreview() {
+    const { blob } = await window.CertiFlowAPI.fetchMyProfileAsset(token, "card.png");
+    if (profileCardObjectUrl) window.URL.revokeObjectURL(profileCardObjectUrl);
+    profileCardObjectUrl = window.URL.createObjectURL(blob);
+    if (profileCardPreview) {
+      profileCardPreview.src = profileCardObjectUrl;
+      profileCardPreview.hidden = false;
+    }
+  }
+
+  async function loadPublicProfileSettings() {
+    try {
+      const profile = await window.CertiFlowAPI.getMyPublicProfile(token);
+      renderPublicProfile(profile);
+      await loadProfileCardPreview();
+    } catch (err) {
+      handlePublicProfileError(err);
+    }
+  }
+
+  async function downloadProfileAsset(asset) {
+    try {
+      const { blob, filename } = await window.CertiFlowAPI.fetchMyProfileAsset(token, asset);
+      const objectUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      handlePublicProfileError(err);
+    }
+  }
+
+  async function copyPublicProfileLink() {
+    const profileUrl = publicProfile && publicProfile.profile_url;
+    if (!profileUrl || !profileLinkInput) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(profileUrl);
+      } else {
+        profileLinkInput.select();
+        if (!document.execCommand("copy")) {
+          throw new Error("Copy is not supported by this browser.");
+        }
+      }
+      showPublicProfileAlert("success", "Profile link copied.");
+    } catch (err) {
+      showPublicProfileAlert("error", (err && err.message) || "Unable to copy the profile link.");
+    }
+  }
+
+  if (document.getElementById("my-certiflow-card")) {
+    const visibilityButton = document.getElementById("toggle-profile-visibility");
+    const regenerateButton = document.getElementById("regenerate-profile-link");
+
+    loadPublicProfileSettings();
+
+    document.getElementById("download-profile-card").addEventListener("click", () => {
+      downloadProfileAsset("card.png");
+    });
+    document.getElementById("download-profile-qr").addEventListener("click", () => {
+      downloadProfileAsset("qr.png");
+    });
+    document.getElementById("copy-profile-link").addEventListener("click", copyPublicProfileLink);
+    document.getElementById("share-profile-link").addEventListener("click", async () => {
+      if (!publicProfile) return;
+      try {
+        if (navigator.share) {
+          await navigator.share({
+            title: "My CertiFlow profile",
+            url: publicProfile.profile_url,
+          });
+        } else {
+          await copyPublicProfileLink();
+        }
+      } catch (err) {
+        if (!err || err.name !== "AbortError") {
+          showPublicProfileAlert(
+            "error",
+            (err && err.message) || "Unable to share the profile link."
+          );
+        }
+      }
+    });
+    visibilityButton.addEventListener("click", async () => {
+      if (!publicProfile) return;
+      visibilityButton.disabled = true;
+      try {
+        const updated = await window.CertiFlowAPI.updateMyPublicProfile(
+          token,
+          !publicProfile.profile_public
+        );
+        renderPublicProfile(updated);
+        showPublicProfileAlert(
+          "success",
+          updated.profile_public ? "Your profile is public." : "Your profile is private."
+        );
+      } catch (err) {
+        handlePublicProfileError(err);
+      } finally {
+        visibilityButton.disabled = false;
+      }
+    });
+    regenerateButton.addEventListener("click", async () => {
+      if (!window.confirm("Regenerate your public link? The current link and QR code will stop working.")) {
+        return;
+      }
+      regenerateButton.disabled = true;
+      try {
+        const updated = await window.CertiFlowAPI.regenerateMyPublicProfileLink(token);
+        renderPublicProfile(updated);
+        await loadProfileCardPreview();
+        showPublicProfileAlert("success", "Your public profile link was regenerated.");
+      } catch (err) {
+        handlePublicProfileError(err);
+      } finally {
+        regenerateButton.disabled = false;
+      }
+    });
+    window.addEventListener("beforeunload", () => {
+      if (profileCardObjectUrl) window.URL.revokeObjectURL(profileCardObjectUrl);
+    });
+  }
+
   // Sidebar mobile toggle
   const sidebar = document.getElementById("dashboard-sidebar");
   const sidebarToggle = document.getElementById("drawer-toggle");

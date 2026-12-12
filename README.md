@@ -77,6 +77,19 @@ CertiFlow/
    python -m pytest -v
    ```
 
+### Browser End-to-End Tests
+
+The Playwright journeys are separate from the unit suite and are skipped unless `E2E=1` is set. Install the test dependencies and Chromium, then run:
+
+```powershell
+pip install -r requirements-test.txt
+python -m playwright install chromium
+$env:E2E = "1"
+python -m pytest tests/e2e -v
+```
+
+The E2E fixture starts the API and frontend on `127.0.0.1:8000` and `127.0.0.1:5500` with a temporary SQLite database, upload directory, and deterministic local AI/email/issuer fakes. Ensure those ports are available. Test fakes are disabled whenever `APP_ENV=production`.
+
 ## Implemented API Endpoints
 
 - `GET /` & `GET /health` — Service info and health check
@@ -84,6 +97,9 @@ CertiFlow/
 - `POST /api/auth/login` — Authenticate and obtain a JWT bearer token
 - `GET /api/auth/me` — Get current authenticated user profile
 - `POST /api/auth/forgot-password`, `POST /api/auth/verify-reset-otp`, `POST /api/auth/reset-password` — Email OTP password reset flow
+- `GET /api/profile/me`, `PATCH /api/profile/me`, `POST /api/profile/me/regenerate-link` — Manage public profile visibility and link
+- `GET /api/profile/me/qr.png`, `GET /api/profile/me/card.png` — Download the profile QR code or shareable card
+- `GET /api/public/profiles/{slug}`, `GET /api/public/profiles/{slug}/certificates/{public_id}/thumbnail` — Public profile details and included certificate thumbnails
 - `POST /api/certificates/upload` — Upload one or more certificates (`PDF`, `JPG`, `JPEG`, `PNG`, max 10 MB each)
 - `GET /api/certificates/` — List certificates owned by the authenticated user
 - `GET /api/certificates/{certificate_id}` — Fetch details for an owned certificate
@@ -93,26 +109,32 @@ CertiFlow/
 - `GET /api/certificates/{certificate_id}/authenticity/history` — Fetch check history, newest first
 - `GET /api/authenticity/issuers` — List supported issuers (public)
 
+Set `PUBLIC_PROFILE_BASE_URL` to the public frontend origin (for example, `https://certiflow-cpja.onrender.com`) so generated profile links and QR cards point to the deployed site. The profile page only exposes issuer-authentic certificates and explicitly separates verified-but-unverifiable certificates as self-declared.
+
 ## Certificate Authenticity
 
 After certificate extraction, CertiFlow can check the credential against an issuer-controlled verification page or API. A user can also start or repeat a check from the certificate details page and supply an ID or verification URL. Printed URLs are treated as untrusted: the backend only fetches hosts in the reviewed issuer allowlist and uses SSRF-safe DNS, redirect, timeout, and response-size checks.
 
-The verdict engine is deterministic. OCR, document appearance, metadata, and AI output alone can never establish authenticity. A positive verdict requires an official matching issuer record or a cryptographically valid PDF signature from a trusted signer.
+The verdict engine is deterministic. OCR, document appearance, metadata, and AI output alone can never establish authenticity. An **Authentic** verdict requires an official per-credential issuer record whose credential ID, holder, and title match; a trusted PDF signature alone is not an issuer confirmation.
 
 ### Verdict meanings
 
-- **Authentic** — The issuer's record matches the certificate's credential ID, holder, and title, or a trusted PDF signature validates and the holder matches the account.
-- **Mismatch** — An issuer record exists, but one or more certificate details or the holder's account name disagree.
+- **Authentic** — The issuer's per-credential record matches the credential ID, holder, title, account name, and any supplied issuer/date details.
+- **Mismatch** — An issuer record exists, but the holder, title, issuer organization, issue date, credential ID, or account name disagree.
 - **Likely fake** — The official issuer source says the credential was not found, a known issuer's lookalike URL was printed, or a PDF signature is broken.
-- **Suspicious** — Critical forensic evidence or other warnings exist without sufficient issuer confirmation. This is a warning, not proof of fraud.
-- **Unverifiable** — No official record or trusted signature could be checked, for example because a page is unavailable or the certificate has no usable ID or URL. It does not mean fake.
+- **Suspicious** — Warning or critical signals exist while the issuer could not confirm the record. This is a warning, not proof of fraud.
+- **Unverifiable** — The issuer is unsupported, the page is unavailable, requires login/CAPTCHA/JavaScript, or the certificate has no usable ID or URL. It does not mean fake.
 - **Error** — The check encountered an unexpected failure; its stored error is available in the check response.
 
 Every check stores a plain-language summary, per-field comparison, method, and human-readable evidence signals. The authenticity verdict is separate from the user's `verification_status` review decision.
 
+Verification input priority is: values entered in the certificate's verify form, QR-code/PDF-link URLs, then OCR/PDF text URLs and IDs. URLs are normalized to HTTPS with tracking parameters removed, and the selected source is recorded with each check. AWS certificates must be checked using an individual Credly badge URL; the Credly issuer record must name **AWS Training and Certification**. The owner-only "Show evidence details" panel shows the adapter, fetched URL/status, issuer fields, and comparison scores.
+
+Queued or running checks older than five minutes are marked failed on startup, and browser polling stops after 60 seconds.
+
 ### Supported issuers
 
-The current adapters cover Coursera, Credly, Udemy, NPTEL, Microsoft Learn, Google Skillshop / Google Cloud credentials hosted by Credly or Accredible, Accredible, LinkedIn Learning, and generic Open Badges 2.0 / 3.0 assertions. `GET /api/authenticity/issuers` exposes the configured issuer list for UI help.
+The current adapters cover Coursera, Credly, Udemy, NPTEL, Microsoft Learn, Google Skillshop / Google Cloud credentials hosted by Credly or Accredible, Accredible, LinkedIn Learning, and generic Open Badges 2.0 / 3.0 assertions. AWS credentials are checked through Credly only when the record issuer is **AWS Training and Certification**; generic AWS verification forms are unsupported. `GET /api/authenticity/issuers` exposes the configured issuer list for UI help.
 
 ### Adding an issuer adapter
 
@@ -134,7 +156,7 @@ The current adapters cover Coursera, Credly, Udemy, NPTEL, Microsoft Learn, Goog
 - JavaScript-only issuer pages are reported as unavailable; no headless browser is used. CAPTCHA-protected pages are also unverifiable.
 - An issuer may change its public verification-page structure or block automated requests. Such a page must remain unverifiable rather than being treated as an invalid credential.
 - Certificates without a credential ID or an official verification URL may not be checkable against an issuer.
-- PDF signatures count as strong evidence only if intact and chained to configured trusted roots. A signature's mere presence is not proof.
+- PDF signatures are inspected, but even an intact trusted signature is not by itself an issuer-authentic verdict.
 - Forensic metadata and OCR/text-layer disagreements are warning signals, not standalone proof that a certificate is fake.
 
 ### Issuer pages requiring manual live verification

@@ -5,6 +5,7 @@ import os
 import smtplib
 import ssl
 from email.message import EmailMessage
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -61,6 +62,20 @@ def send_password_reset_otp_email(
     expires_minutes: int = 10,
 ) -> None:
     """Send a 6-digit password reset OTP email via configured SMTP server."""
+    from backend.services.testing_fakes import testing_fake_enabled
+
+    if testing_fake_enabled("TESTING_FAKE_EMAIL"):
+        otp_file = os.getenv("TESTING_FAKE_EMAIL_FILE", "").strip()
+        if not otp_file:
+            raise EmailDeliveryError(
+                "TESTING_FAKE_EMAIL_FILE is required when the fake email service is enabled."
+            )
+        try:
+            Path(otp_file).write_text(f"{otp_code}\n", encoding="utf-8")
+        except OSError as exc:
+            raise EmailDeliveryError("Unable to record the testing OTP.") from exc
+        return
+
     settings = _get_smtp_settings()
     host = str(settings["host"])
     port = int(settings["port"])

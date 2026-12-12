@@ -1,17 +1,22 @@
 """CertiFlow FastAPI application entry point."""
 
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from backend.init_db import init_db
 from backend.routes.auth import router as auth_router
 from backend.routes.certificates import (
     authenticity_router,
     router as certificates_router,
 )
+from backend.routes.profiles import public_router as public_profiles_router
+from backend.routes.profiles import router as profiles_router
 
 load_dotenv()
 
@@ -38,6 +43,10 @@ OPENAPI_TAGS = [
     {
         "name": "Authenticity",
         "description": "Issuer-backed certificate authenticity checks and supported issuer help.",
+    },
+    {
+        "name": "Public profiles",
+        "description": "Authenticated public-profile controls and privacy-filtered public certificate views.",
     },
 ]
 
@@ -76,12 +85,17 @@ def resolve_cors_origins() -> list[str]:
     return cors_origins or ["http://127.0.0.1:5500", "http://localhost:5500"]
 
 
+@asynccontextmanager
+async def _application_lifespan(_application: FastAPI) -> AsyncIterator[None]:
+    from backend.services.authenticity.service import recover_interrupted_authenticity_checks
+
+    recover_interrupted_authenticity_checks()
+    yield
+
+
 def create_application() -> FastAPI:
     """Create and configure the FastAPI application instance."""
-    import backend.models  # noqa: F401
-    from backend.database import Base, engine
-
-    Base.metadata.create_all(bind=engine)
+    init_db()
 
     application = FastAPI(
         title=APP_TITLE,
@@ -90,6 +104,7 @@ def create_application() -> FastAPI:
         openapi_tags=OPENAPI_TAGS,
         docs_url="/docs",
         redoc_url="/redoc",
+        lifespan=_application_lifespan,
     )
 
     application.add_middleware(
@@ -131,6 +146,8 @@ def create_application() -> FastAPI:
     application.include_router(auth_router)
     application.include_router(certificates_router)
     application.include_router(authenticity_router)
+    application.include_router(profiles_router)
+    application.include_router(public_profiles_router)
 
     return application
 

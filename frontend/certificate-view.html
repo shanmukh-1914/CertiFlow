@@ -181,6 +181,13 @@
               </div>
             </section>
 
+            <details id="authenticity-debug" class="authenticity-history">
+              <summary>Show evidence details</summary>
+              <div id="authenticity-debug-content" class="authenticity-history-content">
+                <p class="authenticity-empty">No evidence details are available yet.</p>
+              </div>
+            </details>
+
             <form id="authenticity-verify-form" class="authenticity-verify-form">
               <h4>Verify or re-verify</h4>
               <div class="authenticity-form-grid">
@@ -192,6 +199,10 @@
                   <label class="form-label" for="authenticity-verification-url">Verification URL</label>
                   <input id="authenticity-verification-url" name="verification_url" class="form-control"
                     type="url" inputmode="url" placeholder="https://issuer.example/verify/..." maxlength="1000">
+                  <p class="panel-subtitle">
+                    For AWS credentials, enter the individual Credly badge URL; generic AWS verification forms
+                    cannot confirm a credential record.
+                  </p>
                 </div>
               </div>
               <button id="authenticity-verify-btn" type="submit" class="btn btn-primary btn-sm">Re-verify</button>

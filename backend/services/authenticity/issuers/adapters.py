@@ -4,7 +4,7 @@ import json
 import re
 from collections.abc import Iterable
 from typing import ClassVar
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -16,15 +16,23 @@ from backend.services.authenticity.issuers.base import (
 )
 
 _NOT_FOUND = re.compile(
-    r"\b(?:not found|does not exist|doesn't exist|"
+    r"\b(?:not found|record not found|does not exist|doesn't exist|"
     r"(?:invalid|not valid)\s+(?:credential|certificate|badge)|"
     r"(?:credential|certificate|badge)\s+(?:is\s+)?(?:invalid|not valid)|"
     r"no\s+(?:such\s+)?(?:credential|certificate|badge)|"
+    r"(?:credential|certificate|badge)\s+(?:record\s+)?was\s+not\s+found|"
     r"sorry you dont have a certificate)\b",
     re.IGNORECASE,
 )
 _CAPTCHA = re.compile(
-    r"\b(?:captcha|verify you are human|unusual traffic|security challenge)\b|cf-chl-",
+    r"\b(?:captcha|verify you are human|unusual traffic|security challenge)\b|"
+    r"cf-chl-|g-recaptcha|h-captcha",
+    re.IGNORECASE,
+)
+_LOGIN_WALL = re.compile(
+    r"\b(?:sign in to continue|please sign in|log in to continue|"
+    r"login required|authentication required|sign in to verify|"
+    r"(?:sign|log)\s+in.{0,60}\b(?:to\s+(?:continue|verify|view|access)|required)\b)",
     re.IGNORECASE,
 )
 _GENERIC_TITLES = {
@@ -32,6 +40,13 @@ _GENERIC_TITLES = {
     "credential verification",
     "verify a credential",
     "credly",
+}
+_GENERIC_ROUTE_SEGMENTS = {
+    "check",
+    "search",
+    "validate",
+    "verification",
+    "verify",
 }
 
 
@@ -83,6 +98,33 @@ def _jsonld_documents(soup: BeautifulSoup) -> list[object]:
         except (json.JSONDecodeError, TypeError):
             continue
     return documents
+
+
+def _embedded_json_documents(soup: BeautifulSoup) -> list[object]:
+    documents: list[object] = []
+    for tag in soup.find_all("script"):
+        script_type = str(tag.get("type") or "").casefold()
+        script_id = str(tag.get("id") or "").casefold()
+        if "json" not in script_type and script_id not in {"__next_data__", "__nuxt_data__"}:
+            continue
+        content = tag.string or tag.get_text()
+        if not content:
+            continue
+        try:
+            documents.append(json.loads(content))
+        except (json.JSONDecodeError, TypeError):
+            continue
+    return documents
+
+
+def _walk_json_objects(value: object) -> Iterable[dict[str, object]]:
+    if isinstance(value, dict):
+        yield value
+        for nested in value.values():
+            yield from _walk_json_objects(nested)
+    elif isinstance(value, list):
+        for nested in value:
+            yield from _walk_json_objects(nested)
 
 
 def _types(value: object) -> set[str]:
@@ -152,6 +194,53 @@ def parse_open_badge(value: object, source_url: str | None) -> IssuerRecord | No
         source_url=source_url,
         raw_excerpt=json.dumps(value, ensure_ascii=False, default=str)[:2000],
     )
+
+
+def _parse_structured_record(value: object, source_url: str) -> IssuerRecord | None:
+    """Prefer a structured issuer credential over less reliable page text."""
+    for document in _walk_json_objects(value):
+        badge = parse_open_badge(document, source_url)
+        if badge is not None:
+            return badge
+
+    for document in _walk_json_objects(value):
+        subject = document.get("credentialSubject")
+        subject_dict = subject if isinstance(subject, dict) else {}
+        recipient = document.get("recipient")
+        recipient_dict = recipient if isinstance(recipient, dict) else {}
+        achievement = subject_dict.get("achievement")
+        achievement_dict = achievement if isinstance(achievement, dict) else {}
+        issuer = document.get("issuer") or document.get("provider")
+        issuer_dict = issuer if isinstance(issuer, dict) else {}
+        holder_name = (
+            _first(subject_dict, "name", "recipientName")
+            or _first(recipient_dict, "name", "recipientName")
+            or _first(document, "recipientName", "holderName", "issuedTo")
+        )
+        title = (
+            _first(achievement_dict, "name", "title")
+            or _first(document, "name", "title", "headline")
+        )
+        issuer_org = _first(issuer_dict, "name", "legalName") or _first(
+            document, "issuerName", "providerName"
+        )
+        credential_id = _first(document, "id", "@id", "identifier")
+        if not credential_id or not any((holder_name, title, issuer_org)):
+            continue
+        record_types = sorted(_types(document))
+        return IssuerRecord(
+            found=True,
+            holder_name=holder_name,
+            title=title,
+            issuer_org=issuer_org,
+            issue_date=_first(document, "dateIssued", "issuedOn", "issuanceDate", "validFrom"),
+            expiry_date=_first(document, "expires", "expirationDate", "validUntil"),
+            credential_id=credential_id,
+            extra={"structured_types": record_types, "method": "issuer_page"},
+            source_url=source_url,
+            raw_excerpt=json.dumps(document, ensure_ascii=False, default=str)[:2000],
+        )
+    return None
 
 
 class HtmlIssuerAdapter(IssuerAdapter):
@@ -224,12 +313,20 @@ class HtmlIssuerAdapter(IssuerAdapter):
 
         if _CAPTCHA.search(page_text) or _CAPTCHA.search(html):
             raise IssuerUnavailableError("captcha")
+        if _LOGIN_WALL.search(page_text):
+            raise IssuerUnavailableError("login_required")
         if _NOT_FOUND.search(page_text):
             return self._not_found_record(source_url, excerpt, credential_id)
+        if self._is_generic_verification_route(source_url) and self._is_js_shell(soup):
+            raise IssuerUnavailableError("js_rendered")
+        if self._is_generic_verification_route(source_url):
+            raise IssuerUnavailableError("generic_verification_page")
 
-        for document in _jsonld_documents(soup):
-            record = parse_open_badge(document, source_url)
+        structured_documents = _jsonld_documents(soup) + _embedded_json_documents(soup)
+        for document in structured_documents:
+            record = _parse_structured_record(document, source_url)
             if record:
+                record.extra["method"] = "issuer_page"
                 return record
 
         metadata: dict[str, str] = {}
@@ -270,7 +367,7 @@ class HtmlIssuerAdapter(IssuerAdapter):
             if match:
                 title = match.group(1).strip()
 
-        record_id = credential_id or self._credential_id(source_url)
+        record_id = credential_id or self.credential_id_from_url(source_url)
         if not any((labeled_title, holder_name, issuer_org, credly_match)):
             if self._is_js_shell(soup):
                 raise IssuerUnavailableError("js_rendered")
@@ -305,17 +402,48 @@ class HtmlIssuerAdapter(IssuerAdapter):
         path = urlsplit(url).path.rstrip("/")
         return path.rsplit("/", maxsplit=1)[-1] if path else None
 
+    @classmethod
+    def credential_id_from_url(cls, url: str) -> str | None:
+        """Return the record identifier embedded in a per-credential URL."""
+        for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True):
+            if key.casefold() in {"id", "credential", "credentialid", "badge", "code"} and value:
+                return value
+        if cls._is_generic_verification_route(url):
+            return None
+        return cls._credential_id(url)
+
+    @staticmethod
+    def _is_generic_verification_route(url: str) -> bool:
+        parsed = urlsplit(url)
+        segments = [segment.casefold() for segment in parsed.path.split("/") if segment]
+        if not segments or segments[-1] not in _GENERIC_ROUTE_SEGMENTS:
+            return False
+        return not any(
+            key.casefold() in {"id", "credential", "credentialid", "badge", "code"}
+            and value
+            for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        )
+
     def lookup(self, url_or_id: str, fetch: FetchFunction) -> IssuerRecord | None:
         url = self._url(url_or_id)
         if not url:
             return None
-        credential_id = None if url_or_id.startswith(("http://", "https://")) else url_or_id
+        credential_id = (
+            self.credential_id_from_url(url)
+            if url_or_id.startswith(("http://", "https://"))
+            else url_or_id
+        )
         response = self._fetch(url, fetch, credential_id)
         if isinstance(response, IssuerRecord):
             return response
 
         if self.follow_official_iframe:
             soup = BeautifulSoup(response.text or "", "html.parser")
+            wrapper_text = soup.get_text(" ", strip=True)
+            if _CAPTCHA.search(wrapper_text) or _CAPTCHA.search(response.text or ""):
+                raise IssuerUnavailableError("captcha")
+            if _LOGIN_WALL.search(wrapper_text):
+                raise IssuerUnavailableError("login_required")
             frame = soup.find("iframe", src=True)
             frame_url = frame.get("src") if frame else None
             if isinstance(frame_url, str) and self.matches_url(frame_url):
@@ -331,7 +459,7 @@ class HtmlIssuerAdapter(IssuerAdapter):
                 payload = json.loads(body)
             except json.JSONDecodeError as exc:
                 raise IssuerUnavailableError("invalid_json") from exc
-            record = parse_open_badge(payload, response.final_url)
+            record = _parse_structured_record(payload, response.final_url)
             if record:
                 record.extra["method"] = "issuer_api"
                 return record
@@ -370,6 +498,64 @@ class CredlyAdapter(HtmlIssuerAdapter):
     def _credential_id(url: str) -> str | None:
         match = re.search(r"/badges/([^/]+)", urlsplit(url).path, flags=re.IGNORECASE)
         return match.group(1) if match else None
+
+
+class GenericOpenBadgesAdapter(HtmlIssuerAdapter):
+    key = "open_badges"
+    display_name = "Open Badges"
+    allowed_hosts = {
+        "coursera.org",
+        "www.coursera.org",
+        "credly.com",
+        "www.credly.com",
+        "udemy.com",
+        "www.udemy.com",
+        "nptel.ac.in",
+        "www.nptel.ac.in",
+        "archive.nptel.ac.in",
+        "credentials.microsoft.com",
+        "learn.microsoft.com",
+        "skillshop.accredible.com",
+        "google.accredible.com",
+        "skillshop.withgoogle.com",
+        "accredible.com",
+        "www.accredible.com",
+        "verify.accredible.com",
+        "linkedin.com",
+        "www.linkedin.com",
+    }
+
+    def matches_url(self, url: str) -> bool:
+        if not super().matches_url(url):
+            return False
+        return urlsplit(url).path.casefold().endswith((".json", ".jsonld"))
+
+    def matches_evidence(self, evidence: object, ocr_text: str) -> bool:
+        return bool(re.search(r"\bopen badges?\b|\bverifiable credential\b", ocr_text, re.I))
+
+    def build_verification_url(self, credential_id: str) -> str | None:
+        return None
+
+    @classmethod
+    def credential_id_from_url(cls, url: str) -> str | None:
+        return url
+
+    def lookup(self, url_or_id: str, fetch: FetchFunction) -> IssuerRecord | None:
+        url = self._url(url_or_id)
+        if not url:
+            return None
+        response = self._fetch(url, fetch, url)
+        if isinstance(response, IssuerRecord):
+            return response
+        body = response.text or ""
+        try:
+            payload = json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise IssuerUnavailableError("invalid_json") from exc
+        record = parse_open_badge(payload, response.final_url)
+        if record:
+            record.extra["method"] = "issuer_api"
+        return record
 
 
 class UdemyAdapter(HtmlIssuerAdapter):
@@ -450,6 +636,19 @@ class GoogleAdapter(HtmlIssuerAdapter):
         # TODO verify against live page: Google credentials are hosted by Credly or Accredible.
         return None
 
+    @staticmethod
+    def _credential_id(url: str) -> str | None:
+        badge_match = re.search(
+            r"/badges/([^/]+)",
+            urlsplit(url).path,
+            flags=re.IGNORECASE,
+        )
+        return (
+            badge_match.group(1)
+            if badge_match
+            else HtmlIssuerAdapter._credential_id(url)
+        )
+
 
 class AccredibleAdapter(HtmlIssuerAdapter):
     key = "accredible"
@@ -471,43 +670,6 @@ class LinkedInLearningAdapter(HtmlIssuerAdapter):
 
     def build_verification_url(self, credential_id: str) -> str | None:
         # TODO verify against live page: only share URLs are documented, not an ID lookup endpoint.
-        return None
-
-
-class GenericOpenBadgesAdapter(HtmlIssuerAdapter):
-    key = "open_badges"
-    display_name = "Open Badges"
-    allowed_hosts = {
-        "coursera.org",
-        "www.coursera.org",
-        "credly.com",
-        "www.credly.com",
-        "udemy.com",
-        "www.udemy.com",
-        "nptel.ac.in",
-        "www.nptel.ac.in",
-        "archive.nptel.ac.in",
-        "credentials.microsoft.com",
-        "learn.microsoft.com",
-        "skillshop.accredible.com",
-        "google.accredible.com",
-        "skillshop.withgoogle.com",
-        "accredible.com",
-        "www.accredible.com",
-        "verify.accredible.com",
-        "linkedin.com",
-        "www.linkedin.com",
-    }
-
-    def matches_url(self, url: str) -> bool:
-        if not super().matches_url(url):
-            return False
-        return urlsplit(url).path.casefold().endswith((".json", ".jsonld"))
-
-    def matches_evidence(self, evidence: object, ocr_text: str) -> bool:
-        return bool(re.search(r"\bopen badges?\b|\bverifiable credential\b", ocr_text, re.I))
-
-    def build_verification_url(self, credential_id: str) -> str | None:
         return None
 
 

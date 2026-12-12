@@ -12,6 +12,7 @@ from backend.database import create_db_engine, get_db
 from backend.init_db import init_db
 from backend.main import app
 from backend.models import Certificate
+from backend.routes import certificates as certificate_routes
 from backend.services.certificate_service import MAX_UPLOAD_FILE_SIZE_BYTES
 
 VALID_PDF_BYTES = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
@@ -173,6 +174,21 @@ def test_upload_validation_rejects_invalid_type_signature_empty_and_oversized(
         assert db.scalars(select(Certificate)).all() == []
 
 
+def test_exe_upload_is_rejected(
+    cert_env: tuple[TestClient, sessionmaker[Session], Path],
+) -> None:
+    client, _, _ = cert_env
+    token = _create_user_token(client, "Ada Lovelace", "exe@example.com")
+
+    response = client.post(
+        "/api/certificates/upload",
+        headers={"Authorization": f"Bearer {token}"},
+        files=[("files", ("payload.exe", b"MZ executable", "application/octet-stream"))],
+    )
+
+    assert response.status_code == 400
+
+
 def test_list_get_and_cross_user_ownership_isolation(
     cert_env: tuple[TestClient, sessionmaker[Session], Path],
 ) -> None:
@@ -229,6 +245,76 @@ def test_list_get_and_cross_user_ownership_isolation(
     assert missing_detail.status_code == 404
 
 
+def test_user_b_cannot_access_any_certificate_id_route_for_user_a(
+    cert_env: tuple[TestClient, sessionmaker[Session], Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _, _ = cert_env
+    token_a = _create_user_token(client, "Alice", "route-owner@example.com")
+    token_b = _create_user_token(client, "Bob", "route-non-owner@example.com")
+    upload = client.post(
+        "/api/certificates/upload",
+        headers={"Authorization": f"Bearer {token_a}"},
+        files=[("files", ("owned.pdf", VALID_PDF_BYTES, "application/pdf"))],
+    )
+    assert upload.status_code == 201
+    certificate_id = upload.json()["certificates"][0]["id"]
+
+    monkeypatch.setattr(certificate_routes, "authenticity_enabled", lambda: True)
+    monkeypatch.setattr(
+        certificate_routes,
+        "_run_authenticity_check_background",
+        lambda *_args, **_kwargs: None,
+    )
+    expected_routes = {
+        ("/api/certificates/{certificate_id}", "GET"),
+        ("/api/certificates/{certificate_id}/details", "GET"),
+        ("/api/certificates/{certificate_id}/file", "GET"),
+        ("/api/certificates/{certificate_id}/thumbnail", "GET"),
+        ("/api/certificates/{certificate_id}/rename", "PATCH"),
+        ("/api/certificates/{certificate_id}", "DELETE"),
+        ("/api/certificates/{certificate_id}/review", "PUT"),
+        ("/api/certificates/{certificate_id}/authenticity/verify", "POST"),
+        ("/api/certificates/{certificate_id}/authenticity", "GET"),
+        ("/api/certificates/{certificate_id}/authenticity/history", "GET"),
+        ("/api/certificates/{certificate_id}/extract-text", "POST"),
+        ("/api/certificates/{certificate_id}/extract-ai", "POST"),
+    }
+    certificate_id_routes = {
+        (route_path, method.upper())
+        for route_path, operations in app.openapi()["paths"].items()
+        if route_path.startswith("/api/certificates/{certificate_id}")
+        for method in operations
+    }
+    assert certificate_id_routes == expected_routes
+
+    headers = {"Authorization": f"Bearer {token_b}"}
+    for route_path, method in certificate_id_routes:
+        payload = None
+        if route_path.endswith("/rename"):
+            payload = {"custom_display_name": "Unauthorized"}
+        elif route_path.endswith("/review"):
+            payload = {
+                "person_name": "Alice",
+                "certificate_title": "Owned",
+                "verification_status": "verified",
+            }
+        elif route_path.endswith("/authenticity/verify"):
+            payload = {}
+
+        response = client.request(
+            method,
+            route_path.replace("{certificate_id}", str(certificate_id)),
+            headers=headers,
+            json=payload,
+        )
+        assert response.status_code in {403, 404}, (
+            method,
+            route_path,
+            response.status_code,
+        )
+
+
 def test_delete_certificate_enforces_ownership_and_removes_file(
     cert_env: tuple[TestClient, sessionmaker[Session], Path],
 ) -> None:
@@ -269,4 +355,34 @@ def test_delete_certificate_enforces_ownership_and_removes_file(
         headers={"Authorization": f"Bearer {token_a}"},
     )
     assert after_del.status_code == 404
+
+
+def test_delete_reports_file_cleanup_failure(
+    cert_env: tuple[TestClient, sessionmaker[Session], Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, session_factory, upload_dir = cert_env
+    token = _create_user_token(client, "Alice", "cleanup-failure@example.com")
+    uploaded = client.post(
+        "/api/certificates/upload",
+        headers={"Authorization": f"Bearer {token}"},
+        files=[("files", ("owned.pdf", VALID_PDF_BYTES, "application/pdf"))],
+    )
+    certificate_id = uploaded.json()["certificates"][0]["id"]
+    stored_file = next(upload_dir.iterdir())
+
+    def fail_unlink(_path: Path, *args, **kwargs) -> None:
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(Path, "unlink", fail_unlink)
+    response = client.delete(
+        f"/api/certificates/{certificate_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 500
+    assert "could not be removed" in response.json()["detail"]
+    assert stored_file.exists()
+    with session_factory() as db:
+        assert db.get(Certificate, certificate_id) is None
 

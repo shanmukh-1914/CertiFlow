@@ -6,7 +6,7 @@ import os
 import re
 import time
 from dataclasses import asdict, is_dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +17,12 @@ from backend.models import Certificate, CertificateAuthenticityCheck, User, utc_
 from backend.services.authenticity.evidence_extractor import (
     CertificateEvidence,
     extract_evidence,
+    normalize_verification_url,
 )
-from backend.services.authenticity.field_matcher import compare_certificate_fields
+from backend.services.authenticity.field_matcher import (
+    compare_certificate_fields,
+    compare_title,
+)
 from backend.services.authenticity.forensics import collect_forensic_signals
 from backend.services.authenticity.issuers.base import (
     IssuerRecord,
@@ -30,6 +34,7 @@ from backend.services.authenticity.issuers.registry import (
 )
 from backend.services.authenticity.safe_fetch import (
     FetchTimeoutError,
+    SafeFetchError,
     safe_get,
 )
 from backend.services.authenticity.signature_checker import (
@@ -37,6 +42,7 @@ from backend.services.authenticity.signature_checker import (
     check_pdf_signature,
 )
 from backend.services.authenticity.verdict_engine import decide
+from backend.services.testing_fakes import testing_fake_enabled
 
 logger = logging.getLogger(__name__)
 TOTAL_TIMEOUT_SECONDS = 45.0
@@ -138,20 +144,58 @@ def _safe_error_message(error: Exception) -> str:
     return message[:1000]
 
 
-def _credential_id_from_evidence(evidence: CertificateEvidence) -> str | None:
-    for candidate in evidence.credential_ids:
+def _credential_candidate_from_evidence(
+    evidence: CertificateEvidence,
+) -> tuple[str | None, str | None]:
+    priorities = {"qr_code": 0, "ocr_text": 1, "pdf_text": 2}
+    candidates = sorted(
+        evidence.credential_ids,
+        key=lambda candidate: priorities.get(candidate.source, 3),
+    )
+    for candidate in candidates:
         if candidate.value.strip():
-            return candidate.value.strip()
-    return None
+            return candidate.value.strip(), candidate.source
+    return None, None
+
+
+def _url_candidate_from_evidence(
+    evidence: CertificateEvidence,
+) -> tuple[str | None, str | None]:
+    priorities = {
+        "qr_code": 0,
+        "pdf_annotation": 1,
+        "ocr_text": 2,
+        "pdf_text": 3,
+    }
+    candidates = sorted(
+        evidence.url_candidates,
+        key=lambda candidate: priorities.get(candidate.source, 4),
+    )
+    for candidate in candidates:
+        normalized = normalize_verification_url(candidate.url)
+        if normalized:
+            return normalized, candidate.source
+    for url in evidence.urls:
+        normalized = normalize_verification_url(url)
+        if normalized:
+            return normalized, "extracted"
+    return None, None
 
 
 def _normalize_url(value: Any) -> str | None:
     if value is None:
         return None
-    candidate = str(value).strip()
-    if not candidate:
+    return normalize_verification_url(str(value))
+
+
+def _credential_id_from_url(adapter: object | None, url: str | None) -> str | None:
+    if adapter is None or not url:
         return None
-    return candidate
+    extractor = getattr(adapter, "credential_id_from_url", None)
+    if not callable(extractor):
+        return None
+    value = extractor(url)
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 def _field_comparison_json(comparison: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -183,9 +227,35 @@ def _new_or_queued_check(
             checked_at=utc_now(),
         )
         db.add(check)
+    certificate = db.get(Certificate, certificate_id)
+    if certificate is not None:
+        certificate.authenticity_verdict = (
+            check.status if check.status in {"queued", "running"} else check.verdict
+        )
     db.commit()
     db.refresh(check)
     return check
+
+
+def _sync_certificate_authenticity_verdict(
+    db: Session,
+    certificate: Certificate,
+) -> None:
+    latest_check = db.scalar(
+        select(CertificateAuthenticityCheck)
+        .where(CertificateAuthenticityCheck.certificate_id == certificate.id)
+        .order_by(
+            CertificateAuthenticityCheck.checked_at.desc(),
+            CertificateAuthenticityCheck.id.desc(),
+        )
+        .limit(1)
+    )
+    if latest_check is not None:
+        certificate.authenticity_verdict = (
+            latest_check.status
+            if latest_check.status in {"queued", "running"}
+            else latest_check.verdict
+        )
 
 
 def _persist_failure(
@@ -193,6 +263,7 @@ def _persist_failure(
     certificate_id: int,
     check_id: int,
     error: Exception,
+    debug_details: dict[str, Any],
 ) -> CertificateAuthenticityCheck:
     db.rollback()
     check = db.get(CertificateAuthenticityCheck, check_id)
@@ -203,10 +274,11 @@ def _persist_failure(
     check.status = "failed"
     check.error = _safe_error_message(error)
     check.summary = "Authenticity verification could not be completed because an unexpected error occurred."
+    check.debug_details = _json_safe(debug_details)
     check.checked_at = utc_now()
     certificate = db.get(Certificate, certificate_id)
     if certificate is not None:
-        certificate.authenticity_verdict = "error"
+        _sync_certificate_authenticity_verdict(db, certificate)
     db.commit()
     db.refresh(check)
     return check
@@ -228,6 +300,14 @@ def run_authenticity_check(
 
     check = _new_or_queued_check(db, certificate_id, _check_id)
     deadline = time.monotonic() + TOTAL_TIMEOUT_SECONDS
+    debug_details: dict[str, Any] = {
+        "credential_id_source": None,
+        "verification_url_source": None,
+        "adapter": None,
+        "fetches": [],
+        "issuer_fields": {},
+        "comparisons": {},
+    }
     try:
         configured_timeout, max_fetch_bytes = _fetch_configuration()
         user = db.get(User, certificate.user_id)
@@ -244,25 +324,55 @@ def run_authenticity_check(
 
         media_type = _media_type(certificate.file_path)
         evidence = extract_evidence(certificate.file_path, media_type, ocr_text)
-        credential_id = (
-            (credential_id_override or "").strip()
-            or _credential_id_from_evidence(evidence)
-            or certificate.credential_id
-        )
-        verification_url = (
-            _normalize_url(url_override)
-            or _normalize_url(certificate.verification_url)
-            or (evidence.urls[0] if evidence.urls else None)
+        manual_credential_id = (credential_id_override or "").strip() or None
+        manual_url = _normalize_url(url_override)
+        extracted_url, extracted_url_source = _url_candidate_from_evidence(evidence)
+        stored_url = _normalize_url(certificate.verification_url)
+        verification_url = manual_url or extracted_url or stored_url
+        verification_url_source = (
+            "user_override"
+            if manual_url
+            else extracted_url_source
+            if extracted_url
+            else "stored_certificate"
+            if stored_url
+            else None
         )
         if verification_url and verification_url not in evidence.urls:
             evidence.urls.append(verification_url)
 
         adapter = find_adapter(verification_url, evidence, ocr_text)
+        debug_details["verification_url_source"] = verification_url_source
+        debug_details["adapter"] = adapter.key if adapter is not None else None
         signals: list[dict[str, str]] = []
         issuer_result: IssuerRecord | IssuerUnavailableError | None = None
         issuer_key = adapter.key if adapter is not None else None
         lookup_attempted = False
         lookup_unavailable = False
+        fetch_details = debug_details["fetches"]
+
+        url_credential_id = _credential_id_from_url(adapter, verification_url)
+        extracted_credential_id, extracted_credential_source = (
+            _credential_candidate_from_evidence(evidence)
+        )
+        credential_id = (
+            manual_credential_id
+            or url_credential_id
+            or extracted_credential_id
+            or certificate.credential_id
+        )
+        credential_id_source = (
+            "user_override"
+            if manual_credential_id
+            else f"{verification_url_source}_url"
+            if url_credential_id and verification_url_source
+            else extracted_credential_source
+            if extracted_credential_id
+            else "stored_certificate"
+            if certificate.credential_id
+            else None
+        )
+        debug_details["credential_id_source"] = credential_id_source
 
         if adapter is None:
             if verification_url or credential_id:
@@ -270,41 +380,103 @@ def run_authenticity_check(
         else:
             if verification_url is None and credential_id is not None:
                 verification_url = adapter.build_verification_url(credential_id)
+                if verification_url:
+                    verification_url = _normalize_url(verification_url)
+                    verification_url_source = "adapter_derived_from_credential_id"
+            debug_details["verification_url_source"] = verification_url_source
 
             if verification_url or credential_id:
-
-                def fetch_issuer(url: str):
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0.1:
-                        raise FetchTimeoutError(
-                            "Authenticity verification exceeded its 45-second time budget."
+                if testing_fake_enabled("TESTING_FAKE_AI"):
+                    not_found = "NOT-FOUND" in (credential_id or "").upper()
+                    fake_issuer_org = (
+                        "AWS Training and Certification"
+                        if re.search(
+                            r"\b(?:aws|amazon web services)\b",
+                            " ".join(
+                                value
+                                for value in (
+                                    certificate.organizer or "",
+                                    certificate.certificate_title or "",
+                                    ocr_text or "",
+                                )
+                                if value
+                            ),
+                            flags=re.IGNORECASE,
                         )
-                    timeout = min(
-                        configured_timeout,
-                        MAX_FETCH_TIMEOUT_SECONDS,
-                        remaining / 2,
+                        else certificate.organizer or "Credly"
                     )
-                    return safe_get(
-                        url,
-                        max_bytes=max_fetch_bytes,
-                        timeout=timeout,
+                    issuer_result = IssuerRecord(
+                        found=not not_found,
+                        holder_name=None if not_found else user.full_name,
+                        title=None if not_found else certificate.certificate_title,
+                        issuer_org=fake_issuer_org,
+                        issue_date=None if not_found else (
+                            certificate.start_date.isoformat()
+                            if certificate.start_date
+                            else None
+                        ),
+                        credential_id=credential_id,
+                        extra={"method": "issuer_page"},
+                        source_url=verification_url,
+                        raw_excerpt=(
+                            "No credential record found in the deterministic E2E issuer response."
+                            if not_found
+                            else "Credential record matched in the deterministic E2E issuer response."
+                        ),
                     )
-
-                try:
-                    lookup_target = verification_url or credential_id
                     lookup_attempted = True
-                    issuer_result = adapter.lookup(lookup_target, fetch_issuer)
-                except IssuerUnavailableError as exc:
-                    lookup_unavailable = True
-                    issuer_result = exc
-                    reason = re.sub(r"[^a-zA-Z0-9 _-]", "", exc.reason)[:80]
-                    signals.append(
-                        {
-                            "code": "issuer_unavailable",
-                            "severity": "info",
-                            "message": f"The official issuer record could not be read ({reason or 'unavailable'}).",
-                        }
-                    )
+                else:
+                    def fetch_issuer(url: str):
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0.1:
+                            raise FetchTimeoutError(
+                                "Authenticity verification exceeded its 45-second time budget."
+                            )
+                        timeout = min(
+                            configured_timeout,
+                            MAX_FETCH_TIMEOUT_SECONDS,
+                            remaining / 2,
+                        )
+                        try:
+                            result = safe_get(
+                                url,
+                                max_bytes=max_fetch_bytes,
+                                timeout=timeout,
+                            )
+                        except SafeFetchError as exc:
+                            fetch_details.append(
+                                {
+                                    "requested_url": url,
+                                    "final_url": getattr(exc, "final_url", None),
+                                    "http_status": getattr(exc, "status", None),
+                                    "error": exc.__class__.__name__,
+                                }
+                            )
+                            raise
+                        fetch_details.append(
+                            {
+                                "requested_url": url,
+                                "final_url": result.final_url,
+                                "http_status": result.status,
+                            }
+                        )
+                        return result
+
+                    try:
+                        lookup_target = verification_url or credential_id
+                        lookup_attempted = True
+                        issuer_result = adapter.lookup(lookup_target, fetch_issuer)
+                    except IssuerUnavailableError as exc:
+                        lookup_unavailable = True
+                        issuer_result = exc
+                        reason = re.sub(r"[^a-zA-Z0-9 _-]", "", exc.reason)[:80]
+                        signals.append(
+                            {
+                                "code": "issuer_unavailable",
+                                "severity": "info",
+                                "message": f"The official issuer record could not be read ({reason or 'unavailable'}).",
+                            }
+                        )
                 if issuer_result is None and lookup_attempted and not lookup_unavailable:
                     signals.append(
                         {
@@ -326,6 +498,7 @@ def run_authenticity_check(
         comparison_certificate = {
             "person_name": certificate.person_name,
             "certificate_title": certificate.certificate_title,
+            "organizer": certificate.organizer,
             "start_date": certificate.start_date,
             "end_date": certificate.end_date,
             "credential_id": credential_id,
@@ -335,6 +508,61 @@ def run_authenticity_check(
             comparison_record,
             account_name=user.full_name,
         )
+        aws_certificate = bool(
+            re.search(
+                r"\b(?:aws|amazon web services)\b",
+                " ".join(
+                    value
+                    for value in (
+                        certificate.organizer or "",
+                        certificate.certificate_title or "",
+                        ocr_text or "",
+                    )
+                    if value
+                ),
+                flags=re.IGNORECASE,
+            )
+        )
+        if (
+            aws_certificate
+            and getattr(adapter, "key", None) == "credly"
+            and comparison_record is not None
+        ):
+            comparison["issuer_org"] = compare_title(
+                "AWS Training and Certification",
+                comparison_record.issuer_org,
+            )
+            if comparison["issuer_org"]["match_level"] == "mismatch":
+                signals.append(
+                    {
+                        "code": "aws_issuer_mismatch",
+                        "severity": "critical",
+                        "message": (
+                            "AWS credentials must be confirmed by a Credly record issued by "
+                            "AWS Training and Certification."
+                        ),
+                    }
+                )
+        record = issuer_result if isinstance(issuer_result, IssuerRecord) else None
+        debug_details["issuer_fields"] = (
+            {
+                "holder_name": record.holder_name,
+                "title": record.title,
+                "issuer_org": record.issuer_org,
+                "issue_date": record.issue_date,
+                "expiry_date": record.expiry_date,
+                "credential_id": record.credential_id,
+            }
+            if record is not None
+            else {}
+        )
+        debug_details["comparisons"] = {
+            key: {
+                "match_level": value.get("match_level"),
+                "score": value.get("score"),
+            }
+            for key, value in comparison.items()
+        }
         signature = (
             check_pdf_signature(certificate.file_path)
             if media_type == "application/pdf"
@@ -379,15 +607,16 @@ def run_authenticity_check(
             issuer_result if isinstance(issuer_result, IssuerRecord) else None
         )
         check.field_comparison = _field_comparison_json(comparison)
+        check.debug_details = _json_safe(debug_details)
         check.signals = _json_safe(signals)
         check.summary = summary
         check.status = "completed"
         check.error = None
         check.checked_at = utc_now()
 
-        certificate.authenticity_verdict = verdict
         certificate.credential_id = credential_id
         certificate.verification_url = verification_url
+        _sync_certificate_authenticity_verdict(db, certificate)
         db.commit()
         db.refresh(check)
         return check
@@ -398,7 +627,7 @@ def run_authenticity_check(
             exc.__class__.__name__,
         )
         try:
-            return _persist_failure(db, certificate_id, check.id, exc)
+            return _persist_failure(db, certificate_id, check.id, exc, debug_details)
         except Exception as persist_error:
             logger.error(
                 "Unable to persist authenticity failure certificate_id=%s error_type=%s",
@@ -406,3 +635,45 @@ def run_authenticity_check(
                 persist_error.__class__.__name__,
             )
             raise
+
+
+def recover_interrupted_authenticity_checks() -> int:
+    """Mark checks left active by a previous process as failed and sync certificate badges."""
+    from backend.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        cutoff = utc_now() - timedelta(minutes=5)
+        active_checks = db.scalars(
+            select(CertificateAuthenticityCheck).where(
+                CertificateAuthenticityCheck.status.in_(("queued", "running")),
+                CertificateAuthenticityCheck.checked_at < cutoff,
+            )
+        ).all()
+        affected_certificate_ids = {
+            check.certificate_id for check in active_checks
+        }
+        for check in active_checks:
+            check.verdict = "error"
+            check.confidence = 0.0
+            check.status = "failed"
+            check.error = "Authenticity verification was interrupted by an application restart."
+            check.summary = "Authenticity verification was interrupted and must be retried."
+
+        certificate_ids = set(
+            db.scalars(
+                select(CertificateAuthenticityCheck.certificate_id).distinct()
+            ).all()
+        )
+        for certificate_id in certificate_ids | affected_certificate_ids:
+            certificate = db.get(Certificate, certificate_id)
+            if certificate is not None:
+                _sync_certificate_authenticity_verdict(db, certificate)
+
+        db.commit()
+        return len(active_checks)
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()

@@ -2,6 +2,8 @@
 
 from urllib.parse import urlsplit
 
+from rapidfuzz import fuzz
+
 from backend.services.authenticity.issuers.adapters import ISSUER_ADAPTERS
 from backend.services.authenticity.issuers.base import IssuerAdapter
 
@@ -11,6 +13,24 @@ _GOOGLE_PLATFORM_HOSTS = {
     "accredible.com",
     "www.accredible.com",
 }
+_KNOWN_ISSUER_BRANDS = (
+    "coursera",
+    "credly",
+    "udemy",
+    "nptel",
+    "microsoft",
+    "google",
+    "accredible",
+    "linkedin",
+    "aws",
+    "amazon",
+)
+
+
+def _is_official_aws_host(hostname: str) -> bool:
+    return hostname == "amazon.com" or hostname.endswith(".amazon.com") or (
+        hostname == "amazonaws.com" or hostname.endswith(".amazonaws.com")
+    )
 
 
 def get_allowlisted_hosts() -> frozenset[str]:
@@ -61,6 +81,27 @@ def find_adapter(
     return None
 
 
+def is_known_issuer_lookalike(url: str | None) -> bool:
+    """Return whether an unsupported host imitates a reviewed issuer brand."""
+    if not url:
+        return False
+    try:
+        hostname = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    if not hostname or hostname in get_allowlisted_hosts() or _is_official_aws_host(hostname):
+        return False
+    labels = hostname.split(".")
+    return any(
+        any(
+            label == brand or brand in label or fuzz.ratio(label, brand) >= 82
+            for label in labels
+        )
+        or brand in hostname
+        for brand in _KNOWN_ISSUER_BRANDS
+    )
+
+
 def unmatched_issuer_signal(url: str | None) -> dict[str, str]:
     """Describe an unmatched issuer without making a network request."""
     hostname = None
@@ -69,14 +110,14 @@ def unmatched_issuer_signal(url: str | None) -> dict[str, str]:
             hostname = (urlsplit(url).hostname or "").lower().rstrip(".")
         except ValueError:
             hostname = None
-    if url and hostname not in get_allowlisted_hosts():
+    if url and hostname not in get_allowlisted_hosts() and is_known_issuer_lookalike(url):
         return {
             "code": "verification_url_not_official",
             "severity": "critical",
             "message": "The certificate points to a verification URL outside the reviewed issuer host allowlist.",
         }
     return {
-        "code": "unknown_issuer_domain",
-        "severity": "warning",
-        "message": "No reviewed issuer adapter is available for this certificate.",
+        "code": "issuer_not_supported",
+        "severity": "info",
+        "message": "Issuer not supported yet; no reviewed verification adapter is available.",
     }

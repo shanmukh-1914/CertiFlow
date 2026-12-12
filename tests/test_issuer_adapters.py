@@ -147,6 +147,61 @@ def test_javascript_only_verification_pages_are_unavailable(
     assert error.value.reason == "js_rendered"
 
 
+def test_generic_verification_form_is_not_treated_as_a_credential_record() -> None:
+    html = (
+        "<html><body><h1>Verify a credential</h1>"
+        "<form><label>Credential ID<input name='credential_id'></label></form>"
+        "</body></html>"
+    )
+
+    with pytest.raises(IssuerUnavailableError) as error:
+        CredlyAdapter().lookup(
+            "https://www.credly.com/verify",
+            lambda requested_url: _result(requested_url, html),
+        )
+
+    assert error.value.reason == "generic_verification_page"
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Please sign in to continue", "Please log in to view this credential"],
+)
+def test_login_wall_is_unverifiable(message: str) -> None:
+    html = f"<html><body><h1>{message}</h1></body></html>"
+
+    with pytest.raises(IssuerUnavailableError) as error:
+        CredlyAdapter().lookup(
+            "https://www.credly.com/badges/credential-123",
+            lambda requested_url: _result(requested_url, html),
+        )
+
+    assert error.value.reason == "login_required"
+
+
+def test_embedded_structured_record_takes_precedence_over_visible_text() -> None:
+    html = """
+    <html><body>
+      <script type="application/json">
+        {"@type":"EducationalOccupationalCredential","id":"badge-123",
+         "name":"Structured Course","credentialSubject":{"name":"Ada Lovelace"},
+         "issuer":{"name":"Example Institute"}}
+      </script>
+      <p>Issued to: Other Person</p><p>Course: Visible Course</p>
+    </body></html>
+    """
+
+    record = CredlyAdapter().lookup(
+        "https://www.credly.com/badges/badge-123",
+        lambda requested_url: _result(requested_url, html),
+    )
+
+    assert record is not None
+    assert record.holder_name == "Ada Lovelace"
+    assert record.title == "Structured Course"
+    assert record.issuer_org == "Example Institute"
+
+
 def test_http_404_is_explicit_not_found() -> None:
     """A missing official credential URL is a negative lookup, not a network failure."""
     url = "https://www.credly.com/badges/00000000-0000-0000-0000-000000000000"
@@ -193,13 +248,14 @@ def test_http_404_records_the_safe_https_final_url() -> None:
 def test_allowlist_is_exact_and_unknown_urls_are_never_resolved() -> None:
     """Only registered exact hosts match, and unknown printed URLs get a critical signal."""
     assert "www.credly.com" in get_allowlisted_hosts()
-    assert isinstance(
-        find_adapter(
-            "https://www.credly.com/badges/123",
-            ocr_text="Google Cloud certification",
-        ),
-        GoogleAdapter,
+    google_adapter = find_adapter(
+        "https://www.credly.com/badges/123/public_url",
+        ocr_text="Google Cloud certification",
     )
+    assert isinstance(google_adapter, GoogleAdapter)
+    assert google_adapter.credential_id_from_url(
+        "https://www.credly.com/badges/123/public_url"
+    ) == "123"
     assert isinstance(find_adapter("https://www.credly.com/badges/123"), CredlyAdapter)
     assert isinstance(
         find_adapter("https://www.credly.com/assertions/123.json"),
@@ -213,9 +269,19 @@ def test_allowlist_is_exact_and_unknown_urls_are_never_resolved() -> None:
     assert signal["severity"] == "critical"
 
 
-def test_unknown_issuer_without_url_is_a_warning() -> None:
-    """No adapter match without an untrusted URL is a warning, not a fetch attempt."""
+def test_unsupported_issuer_is_informational_and_never_fetched() -> None:
+    """Unsupported issuers are reported as unverifiable, not as suspicious."""
     assert find_adapter(None, ocr_text="Unknown training provider") is None
     signal = unmatched_issuer_signal(None)
-    assert signal["code"] == "unknown_issuer_domain"
-    assert signal["severity"] == "warning"
+    assert signal["code"] == "issuer_not_supported"
+    assert signal["severity"] == "info"
+
+
+def test_official_aws_form_is_unsupported_not_a_lookalike() -> None:
+    """AWS's generic form is not fetched or classified as an impersonation."""
+    url = "https://aws.amazon.com/verification"
+
+    assert find_adapter(url) is None
+    signal = unmatched_issuer_signal(url)
+    assert signal["code"] == "issuer_not_supported"
+    assert signal["severity"] == "info"

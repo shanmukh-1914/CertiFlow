@@ -1,5 +1,6 @@
 """SQLAlchemy 2.x ORM models for CertiFlow."""
 
+import secrets
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -39,6 +40,18 @@ class User(Base):
         server_default="0",
         nullable=False,
     )
+    public_slug: Mapped[str] = mapped_column(
+        String(12),
+        unique=True,
+        index=True,
+        default=lambda: secrets.token_urlsafe(9),
+        nullable=False,
+    )
+    profile_public: Mapped[bool] = mapped_column(
+        default=True,
+        server_default="true",
+        nullable=False,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
@@ -68,6 +81,13 @@ class Certificate(Base):
     __tablename__ = "certificates"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    public_id: Mapped[str] = mapped_column(
+        String(16),
+        unique=True,
+        index=True,
+        default=lambda: secrets.token_urlsafe(12),
+        nullable=False,
+    )
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
@@ -168,6 +188,7 @@ class CertificateAuthenticityCheck(Base):
     verification_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     issuer_record: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     field_comparison: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    debug_details: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     signals: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)

@@ -127,6 +127,12 @@ class UserRegisterRequest(BaseModel):
         description="Plain-text password (hashed before storage; never persisted directly).",
     )
 
+    @field_validator("password")
+    @classmethod
+    def check_password_strength(cls, value: str) -> str:
+        """Enforce the same password composition policy used by reset and change flows."""
+        return validate_password_strength(value)
+
     @field_validator("full_name")
     @classmethod
     def validate_full_name(cls, value: str) -> str:
@@ -162,6 +168,45 @@ class UserResponse(BaseModel):
     full_name: str = Field(..., description="User's full name.")
     email: EmailStr = Field(..., description="User's email address.")
     created_at: datetime = Field(..., description="UTC timestamp when the account was created.")
+
+
+class ProfileVisibilityRequest(BaseModel):
+    """Payload for changing whether a public profile can be viewed."""
+
+    profile_public: bool
+
+
+class PublicProfileSettingsResponse(BaseModel):
+    """Authenticated user's public-profile settings and certificate counts."""
+
+    profile_url: str
+    public_slug: str
+    profile_public: bool
+    authentic_count: int
+    self_declared_count: int
+
+
+class PublicCertificateResponse(BaseModel):
+    """Safe certificate details intentionally exposed on a public profile."""
+
+    title: str
+    organizer: str | None = None
+    category: str | None = None
+    issue_date: date | None = None
+    verdict: str
+    checked_at: datetime | None = None
+    verification_url: str | None = None
+    public_id: str
+    issuer: str | None = None
+
+
+class PublicProfileResponse(BaseModel):
+    """Public profile payload without private account or database identifiers."""
+
+    full_name: str
+    member_since: datetime
+    issuer_verified: list[PublicCertificateResponse]
+    self_declared: list[PublicCertificateResponse]
 
 
 class TokenResponse(BaseModel):
@@ -338,6 +383,7 @@ class CertificateAuthenticityResponse(BaseModel):
     verification_url: str | None = None
     issuer_record: dict[str, Any] | None = None
     field_comparison: dict[str, FieldComparison] | None = None
+    debug_details: dict[str, Any] | None = None
     signals: list[AuthenticitySignal] | None = None
     summary: str
     status: Literal["queued", "running", "completed", "failed"]

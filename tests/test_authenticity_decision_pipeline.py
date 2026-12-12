@@ -60,17 +60,23 @@ def test_credential_ids_distinguish_exact_ocr_confusable_and_mismatch() -> None:
     exact = compare_credential_id("UC-1A2-B3", "uc1a2b3")
     probable = compare_credential_id("ABC-1O5", "ABC-105")
     mismatch = compare_credential_id("ABC-123", "XYZ-999")
+    normalized_url = compare_credential_id(
+        "http://example.edu/credentials/3732/?utm_source=certificate",
+        "https://example.edu/credentials/3732",
+    )
 
     assert exact["match_level"] == "match"
     assert probable["match_level"] == "probable_match"
     assert probable["score"] < 1.0
     assert mismatch["match_level"] == "mismatch"
+    assert normalized_url["match_level"] == "match"
 
 
 def test_compare_certificate_fields_maps_model_and_issuer_values() -> None:
     certificate = SimpleNamespace(
         person_name="Ada Lovelace",
         certificate_title="Analytical Engine",
+        organizer="Example University",
         start_date="2025-01-02",
         end_date=None,
         credential_id="CRD-123",
@@ -79,6 +85,7 @@ def test_compare_certificate_fields_maps_model_and_issuer_values() -> None:
         found=True,
         holder_name="Ada Lovelace",
         title="Analytical Engine",
+        issuer_org="Example University",
         issue_date="2025-01-02",
         credential_id="CRD123",
     )
@@ -87,6 +94,7 @@ def test_compare_certificate_fields_maps_model_and_issuer_values() -> None:
 
     assert compared["person_name"]["match_level"] == "match"
     assert compared["account_owner"]["match_level"] == "match"
+    assert compared["issuer_org"]["match_level"] == "match"
     assert compared["credential_id"]["match_level"] == "match"
     assert compared["expiry_date"]["match_level"] == "missing"
 
@@ -141,6 +149,7 @@ def _matching_comparison() -> dict[str, dict[str, object]]:
     return {
         "person_name": dict(matched),
         "certificate_title": dict(matched),
+        "issuer_org": dict(matched),
         "issue_date": dict(matched),
         "expiry_date": dict(missing),
         "credential_id": dict(matched),
@@ -163,18 +172,20 @@ def _official_record(found: bool = True) -> IssuerRecord:
 @pytest.mark.parametrize(
     ("scenario", "expected_verdict", "expected_method"),
     [
-        ("trusted_signature", "authentic", "pdf_signature"),
+        ("trusted_signature", "unverifiable", "pdf_signature"),
         ("broken_signature", "likely_fake", "pdf_signature"),
         ("issuer_record_matches", "authentic", "issuer_page"),
         ("issuer_api_record_matches", "authentic", "issuer_api"),
         ("issuer_field_mismatch", "mismatch", "issuer_page"),
+        ("issuer_org_mismatch", "mismatch", "issuer_page"),
         ("issuer_holder_mismatch", "mismatch", "issuer_page"),
         ("issuer_date_mismatch", "mismatch", "issuer_page"),
         ("official_record_not_found", "likely_fake", "issuer_page"),
         ("known_issuer_lookalike", "likely_fake", "none"),
         ("critical_forensic_signal", "suspicious", "forensics_only"),
         ("issuer_unavailable", "unverifiable", "none"),
-        ("unknown_issuer_warning", "suspicious", "forensics_only"),
+        ("unknown_issuer_warning", "unverifiable", "none"),
+        ("issuer_confirmed_warning", "unverifiable", "issuer_page"),
         ("no_identifier_or_url", "unverifiable", "none"),
         ("holder_not_account_owner", "mismatch", "issuer_page"),
         ("issuer_record_missing_fields", "unverifiable", "issuer_page"),
@@ -205,6 +216,12 @@ def test_verdict_engine_rule_table(
         comparison["certificate_title"] = {
             "match_level": "mismatch",
             "score": 0.1,
+        }
+    elif scenario == "issuer_org_mismatch":
+        issuer_result = _official_record()
+        comparison["issuer_org"] = {
+            "match_level": "mismatch",
+            "score": 0.0,
         }
     elif scenario == "issuer_holder_mismatch":
         issuer_result = _official_record()
@@ -245,9 +262,22 @@ def test_verdict_engine_rule_table(
     elif scenario == "unknown_issuer_warning":
         signals.append(
             {
-                "code": "unknown_issuer_domain",
+                "code": "issuer_not_supported",
+                "severity": "info",
+                "message": "Issuer not supported yet.",
+            }
+        )
+    elif scenario == "issuer_confirmed_warning":
+        issuer_result = _official_record()
+        comparison["certificate_title"] = {
+            "match_level": "missing",
+            "score": 0.0,
+        }
+        signals.append(
+            {
+                "code": "document_warning",
                 "severity": "warning",
-                "message": "No reviewed adapter is available.",
+                "message": "Document metadata should be reviewed.",
             }
         )
     elif scenario == "holder_not_account_owner":
